@@ -515,6 +515,7 @@ function parseSpeech(said, now = new Date()){
     dated = between(+m[1], monthNo(m[2], m[3], m[4]), null, undefined);
   }
 
+  const beforeDate = t;
   const COUNT = {'שני':2,'שתי':2,'שלושה':3,'ארבעה':4,'חמישה':5,'שישה':6,'שבעה':7,'עשרה':10};
   if (dated) date.setTime(dated[0].getTime());
   else if ((m = take('ב?עוד (?:(\\d{1,3}|' + Object.keys(COUNT).join('|') + ') )?(יומיים|ימים|יום|שבועיים|שבועות|שבוע|חודשיים|חודשים|חודש)'))){
@@ -529,6 +530,8 @@ function parseSpeech(said, now = new Date()){
     const want = DAYS.indexOf(m[1] || m[2]);
     date.setDate(date.getDate() + ((want - date.getDay() + 7) % 7 || 7));
   }
+
+  const hasDate = !!dated || t !== beforeDate;
 
   let span = 1;
   if (take('(?:לאורך |למשך )?(?:ל)?יומיים')) span = 2;
@@ -566,12 +569,86 @@ function parseSpeech(said, now = new Date()){
 
   const title = t.replace(/(?<= )(?:יש לי|תוסיף(?: לי)?|תקבע(?: לי)?|תרשום(?: לי)?|נגיד|בבקשה)(?= )/g, '')
     .replace(/\s+/g, ' ').trim();
-  return {title: title || said.trim(), date: iso(date), end, time, till, remind};
+  return {title: title || said.trim(), date: iso(date), end, time, till, remind, hasDate, rest: title};
+}
+
+// Moving and deleting by voice: "תזיז את האימון של מחר ל-7", "תמחק את הצילומים ביום חמישי"
+const ORDER = /^(?:אז |אוקיי )?(תזיז|תעביר|תדחה|תקדים|תשנה|תמחק|תמחוק|תבטל|תוריד)(?: לי)? (.+)$/;
+const bare = s => s.replace(/(?<=^| )(?:את|של|שלי|אירוע|האירוע)(?= |$)/g, ' ').split(/\s+/).filter(Boolean)
+  .map(w => w.replace(/^ה+/, '')).map(w => w.length > 3 ? w.replace(/[הת]$/, '') : w);
+const addDays = (day, n) => { const d = new Date(day + 'T00:00'); d.setDate(d.getDate() + n); return iso(d); };
+const minutes = x => +x.slice(0,2) * 60 + +x.slice(3);
+const hhmm = x => pad(Math.floor(x/60)) + ':' + pad(x % 60);
+
+function command(said, now = new Date()){
+  const order = said.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim().match(ORDER);
+  if (!order) return false;
+  const remove = /תמח|תבטל|תוריד/.test(order[1]);
+  let target = order[2], dest = null, nextWeek = false, partSaid = false;
+  if (!remove){
+    const hourFirst = new RegExp('^' + HOUR + '(?= |$)');
+    const dateFirst = /^\d{1,2}(?:[/.]| [בל]?-?(?:ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר))/;
+    for (const cut of target.matchAll(/ (?:ל|אל )-?/g)){
+      let right = target.slice(cut.index + cut[0].length).replace(/^שעה /, 'בשעה ');
+      if (right === 'שבוע הבא') nextWeek = true;
+      else {
+        if (DAYS.includes(right)) right = 'יום ' + right;
+        else if (hourFirst.test(right) && !dateFirst.test(right)) right = 'בשעה ' + right;
+        const found = parseSpeech(right, now);
+        if (found.rest || !(found.hasDate || found.time)) continue;
+        dest = found; partSaid = /בבוקר|צהר|אחה|בערב|בלילה/.test(right);
+      }
+      target = target.slice(0, cut.index);
+      break;
+    }
+    if (!dest && !nextWeek){ toast('לא הבנתי לאן להזיז. למשל: "תזיז את האימון של מחר ל-7"', 7000); return true; }
+  }
+
+  target = target.replace(/(?<=^| )מ(?=מחר|היום|יום )/g, '')
+    .replace(/(?<=^| )(?:של |מ-?)(?=\d{1,2}(?::\d\d)?(?: |$))/g, 'ב-');
+  const q = parseSpeech(target, now);
+  const names = bare(q.rest), today = iso(now);
+  const found = !names.length && !q.time ? [] : events.filter(e =>
+    (q.hasDate ? e.date <= q.date && q.date <= (e.end || e.date) : (e.end || e.date) >= today) &&
+    (!q.time || e.time === q.time) &&
+    names.every(n => bare(e.title).join(' ').includes(n)));
+  if (!found.length){ toast('לא מצאתי אירוע כזה: ' + order[2], 7000); return true; }
+  if (found.length > 1){ toast(`יש ${found.length} אירועים כאלה. תגיד גם יום או שעה`, 7000); return true; }
+
+  const e = found[0], before = JSON.stringify(events);
+  if (remove) events = events.filter(x => x !== e);
+  else {
+    if (nextWeek || dest.hasDate){
+      const day = nextWeek ? addDays(e.date, 7) : dest.date;
+      if (e.end) e.end = addDays(e.end, Math.round((new Date(day + 'T00:00') - new Date(e.date + 'T00:00')) / 864e5));
+      e.date = day;
+    }
+    if (dest?.time){
+      let at = minutes(dest.time);
+      // moving an afternoon event "to 7" means 19:00
+      if (!partSaid && e.time >= '12:00' && at < 720) at += 720;
+      const length = e.time && e.till ? minutes(e.till) - minutes(e.time) : 0;
+      e.time = hhmm(at);
+      e.till = dest.till || (length > 0 && at + length < 1440 ? hhmm(at + length) : '');
+    }
+    delete e.notified;
+  }
+  selected = e.date;
+  view = new Date(e.date + 'T00:00'); view.setDate(1);
+  persist(); render();
+  toast((remove ? 'נמחק: ' : 'הוזז: ') + `${emojiFor(e.title)} ${e.title} · ${short(e.date)}${e.time ? ' ב-' + e.time : ''} · לביטול לוחצים כאן`, 8000);
+  $('toast').onclick = () => {
+    events = JSON.parse(before); persist(); render();
+    toast('בוטל');
+  };
+  return true;
 }
 
 // A recording is saved right away; tapping the message opens it for fixes
 function heard(said){
-  const ev = {id: String(Date.now()), ...parseSpeech(said)};
+  if (command(said)) return;
+  const {hasDate, rest, ...parsed} = parseSpeech(said);
+  const ev = {id: String(Date.now()), ...parsed};
   ev.color = autoColor(ev.title);
   events.push(ev);
   selected = ev.date;
