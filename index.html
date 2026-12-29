@@ -173,6 +173,11 @@ main{padding-bottom:180px}
 .task.done .check{background:var(--grad);border-color:transparent}
 .task.fresh .check{animation:pop .45s cubic-bezier(.34,2,.64,1)}
 .x{color:var(--muted);font-size:22px;padding:0 6px}
+.task{cursor:pointer}
+.task span b{display:block;font-weight:500}
+.task span small{color:var(--muted)}
+.task .check{border-color:var(--c,var(--accent))}
+body.todo #newTask{left:84px}
 #newTask{position:fixed;left:16px;right:16px;bottom:calc(86px + env(safe-area-inset-bottom));max-width:448px;margin:auto;display:flex;gap:8px}
 #newTask input{flex:1;min-width:0;margin:0;background:var(--card);border-radius:28px;padding:13px 18px;box-shadow:0 8px 24px #0004}
 #newTask button{width:52px;height:52px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:28px;box-shadow:0 10px 30px #0ea5e966}
@@ -370,7 +375,8 @@ function openSheet(e){
   editing = e || null;
   const f = $('form').elements;
   f.title.value = e?.title || '';
-  f.date.value = e?.date || selected;
+  f.date.value = isTask(e) ? e.date : e?.date || selected;
+  f.date.required = !isTask(e);
   f.time.value = e?.time || '';
   f.end.value = e?.end || '';
   f.till.value = e?.till || '';
@@ -475,6 +481,7 @@ function read(){
 $('form').onsubmit = () => {
   const ev = read();
   if (!ev.title) return;
+  if (isTask(editing)){ delete editing.notified; Object.assign(editing, ev); return saveTasks(); }
   events = events.filter(e => e.id !== ev.id).concat(ev);
   selected = ev.date;
   view = new Date(ev.date+'T00:00'); view.setDate(1);
@@ -513,12 +520,12 @@ function closeMenu(then){
 }
 $('menu').onclick = e => { if (e.target === $('menu')) closeMenu(); }; // tap outside
 $('menuEdit').onclick = () => closeMenu(() => openSheet(chosen));
-$('menuDel').onclick = () => closeMenu(() => removeEvent(chosen));
+$('menuDel').onclick = () => closeMenu(() => isTask(chosen) ? removeTask(chosen) : removeEvent(chosen));
 
 $('add').onclick = () => openSheet();
 $('cancel').onclick = () => closeSheet();
 $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); }; // tap outside
-$('del').onclick = () => { const gone = editing; closeSheet(() => removeEvent(gone)); };
+$('del').onclick = () => { const gone = editing; closeSheet(() => isTask(gone) ? removeTask(gone) : removeEvent(gone)); };
 function slide(step){
   view.setMonth(view.getMonth()+step); render();
   const g = $('grid');
@@ -558,6 +565,31 @@ $('today').onclick = () => { selected = iso(new Date()); view = new Date(); view
 const TASKS = 'calendar.todos';
 let tasks = [];
 try { tasks = JSON.parse(localStorage.getItem(TASKS)) || []; } catch {}
+tasks.forEach(t => { t.title ??= t.text; t.date ??= ''; t.time ??= ''; t.remind ??= ''; t.color ??= autoColor(t.title); });
+const isTask = x => !!x && 'done' in x;
+const onTasks = () => !$('todos').hidden;
+// the calendar's rules (date, time, reminder) read from what was typed or said; a task may have no date
+function makeTask(said){
+  const {hasDate, rest, ...p} = parseSpeech(said);
+  if (!hasDate && !p.time && p.remind === '') p.date = '';
+  return {id: 't' + Date.now(), ...p, color: autoColor(p.title), done: false};
+}
+function addTask(t){
+  tasks.unshift(t);
+  fresh = t.id;
+  if (filter === 'done') filter = 'all';
+  localStorage.setItem(TASKS, JSON.stringify(tasks));
+  setFilter(filter);
+  if (t.remind !== '' && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+}
+function removeTask(t){
+  const before = JSON.stringify(tasks);
+  poof(t.id, t.color);
+  tasks = tasks.filter(o => o.id !== t.id);
+  saveTasks();
+  toastUndo(before, () => { tasks = JSON.parse(before); saveTasks(); });
+}
+const taskWhen = t => !t.date ? '' : short(t.date) + (t.end ? ' עד ' + short(t.end) : '') + (t.time ? ' · ' + t.time + (t.till ? '–' + t.till : '') : '') + (t.remind !== '' ? ' · עם תזכורת' : '');
 let filter = 'all', fresh = null;
 
 function saveTasks(){
@@ -579,17 +611,16 @@ function taskRow(t){
   box.dataset.id = t.id;
   const check = el('button','check', t.done ? '✓' : '');
   check.setAttribute('aria-label', t.done ? 'להחזיר לביצוע' : 'לסמן כבוצע');
-  check.onclick = () => { t.done = !t.done; fresh = t.id; saveTasks(); };
+  box.style.setProperty('--c', t.color);
+  box.onclick = ev => openMenu(t, ev);
+  check.onclick = ev => { ev.stopPropagation(); t.done = !t.done; fresh = t.id; saveTasks(); };
   const x = el('button','x','×');
   x.setAttribute('aria-label','מחיקה');
-  x.onclick = () => {
-    const before = JSON.stringify(tasks);
-    poof(t.id, '#0ea5e9');
-    tasks = tasks.filter(o => o.id !== t.id);
-    saveTasks();
-    toastUndo(before, () => { tasks = JSON.parse(before); saveTasks(); });
-  };
-  box.append(check, el('span', null, t.text), x);
+  x.onclick = ev => { ev.stopPropagation(); removeTask(t); };
+  const text = el('span');
+  text.append(el('b', null, emojiFor(t.title) + ' ' + t.title));
+  if (t.date) text.append(el('small', null, taskWhen(t)));
+  box.append(check, text, x);
   return box;
 }
 function setFilter(f){
@@ -602,16 +633,13 @@ $('newTask').onsubmit = e => {
   e.preventDefault();
   const text = $('taskText').value.trim();
   if (!text) return;
-  tasks.unshift({id: 't' + Date.now(), text, done: false});
+  addTask(makeTask(text));
   $('taskText').value = '';
-  if (filter === 'done') filter = 'all';
-  localStorage.setItem(TASKS, JSON.stringify(tasks));
-  setFilter(filter);
 };
 function showTab(todo){
   document.querySelector('main').hidden = todo;
   $('add').hidden = todo;
-  $('mic').hidden = todo;
+  document.body.classList.toggle('todo', todo);
   $('todos').hidden = !todo;
   $('tabCal').classList.toggle('on', !todo);
   $('tabTodo').classList.toggle('on', todo);
@@ -625,11 +653,11 @@ renderTasks();
 async function checkReminders(){
   if (!$('lock').hidden || !('Notification' in window)|| Notification.permission !== 'granted') return;
   const now = Date.now();
-  for (const e of events){
+  for (const e of [...events, ...tasks.filter(t => t.date && !t.done)]){
     if (e.remind === '' || e.notified) continue;
     const at = new Date(`${e.date}T${e.time || '09:00'}`).getTime() - e.remind*60000;
     if (now >= at && now - at < 3600000){
-      e.notified = true; persist();
+      e.notified = true; if (isTask(e)) saveTasks(); else persist();
       const opts = { body: e.time || 'היום', icon: 'icon-192.png' };
       const reg = await navigator.serviceWorker?.getRegistration();
       if (reg) reg.showNotification(e.title, opts); else new Notification(e.title, opts);
@@ -656,7 +684,7 @@ function unlocked(yes){
   $('add').hidden = !yes;
   $('mic').hidden = !yes;
   $('tabs').hidden = !yes;
-  if (!yes) $('todos').hidden = true;
+  if (!yes){ $('todos').hidden = true; document.body.classList.remove('todo'); }
   if (yes) checkReminders();
 }
 
@@ -1024,15 +1052,17 @@ function command(said, now = new Date()){
   target = target.replace(/(?<=^| )מ(?=מחר|היום|יום )/g, '')
     .replace(/(?<=^| )(?:של |מ-?)(?=\d{1,2}(?::\d\d)?(?: |$))/g, 'ב-');
   const q = parseSpeech(target, now);
-  const names = bare(q.rest), today = iso(now);
-  const found = !names.length && !q.time ? [] : events.filter(e =>
-    (q.hasDate ? e.date <= q.date && q.date <= (e.end || e.date) : (e.end || e.date) >= today) &&
+  const names = bare(q.rest), today = iso(now), todo = onTasks();
+  const found = !names.length && !q.time ? [] : (todo ? tasks : events).filter(e =>
+    (q.hasDate ? e.date <= q.date && q.date <= (e.end || e.date) : todo || (e.end || e.date) >= today) &&
     (!q.time || e.time === q.time) &&
     names.every(n => bare(e.title).join(' ').includes(n)));
-  if (!found.length){ toast('לא מצאתי אירוע כזה: ' + order[2], 7000); return true; }
-  if (found.length > 1){ toast(`יש ${found.length} אירועים כאלה. תגיד גם יום או שעה`, 7000); return true; }
+  if (!found.length){ toast((todo ? 'לא מצאתי משימה כזאת: ' : 'לא מצאתי אירוע כזה: ') + order[2], 7000); return true; }
+  if (found.length > 1){ toast(`יש ${found.length} ${todo ? 'משימות כאלה' : 'אירועים כאלה'}. תגיד גם יום או שעה`, 7000); return true; }
 
   const e = found[0], before = JSON.stringify(events);
+  if (todo && remove){ removeTask(e); return true; }
+  const beforeTasks = JSON.stringify(tasks);
   if (remove){
     selected = e.date; view = new Date(e.date + 'T00:00'); view.setDate(1); render();
     poof(e.id, e.color);
@@ -1040,7 +1070,7 @@ function command(said, now = new Date()){
   }
   else {
     if (nextWeek || dest.hasDate){
-      const day = nextWeek ? addDays(e.date, 7) : dest.date;
+      const day = nextWeek ? addDays(e.date || today, 7) : dest.date;
       if (e.end) e.end = addDays(e.end, Math.round((new Date(day + 'T00:00') - new Date(e.date + 'T00:00')) / 864e5));
       e.date = day;
     }
@@ -1052,7 +1082,13 @@ function command(said, now = new Date()){
       e.time = hhmm(at);
       e.till = dest.till || (length > 0 && at + length < 1440 ? hhmm(at + length) : '');
     }
+    e.date ||= today;
     delete e.notified;
+  }
+  if (todo){
+    saveTasks();
+    toastUndo(beforeTasks, () => { tasks = JSON.parse(beforeTasks); saveTasks(); });
+    return true;
   }
   selected = e.date;
   view = new Date(e.date + 'T00:00'); view.setDate(1);
@@ -1062,8 +1098,27 @@ function command(said, now = new Date()){
 }
 
 // A recording is saved right away; tapping the message opens it for fixes
+// "סיימתי את ..." ticks a task off
+function finishTask(said){
+  const m = said.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim().match(/^(?:סיימתי|עשיתי|תסמן|סמן) (.+?)(?: כבוצעה?)?$/);
+  if (!m) return false;
+  const names = bare(m[1]);
+  const found = tasks.filter(t => !t.done && names.every(n => bare(t.title).join(' ').includes(n)));
+  if (!names.length || found.length !== 1){ toast(found.length > 1 ? 'יש כמה משימות כאלה. תגיד את השם המלא' : 'לא מצאתי משימה כזאת: ' + m[1], 7000); return true; }
+  found[0].done = true; fresh = found[0].id; saveTasks();
+  toast('בוצע: ' + emojiFor(found[0].title) + ' ' + found[0].title);
+  return true;
+}
 function heard(said){
+  if (onTasks() && finishTask(said)) return;
   if (command(said)) return;
+  if (onTasks()){
+    const t = makeTask(said);
+    addTask(t);
+    toast(`נוסף למשימות: ${emojiFor(t.title)} ${t.title}${t.date ? ' · ' + taskWhen(t) : ''} · לתיקון לוחצים כאן`, 6000);
+    $('toast').onclick = () => { $('toast').hidden = true; openSheet(t); };
+    return;
+  }
   const {hasDate, rest, ...parsed} = parseSpeech(said);
   const ev = {id: String(Date.now()), ...parsed};
   ev.color = autoColor(ev.title);
@@ -1091,7 +1146,7 @@ $('mic').onclick = () => {
     if (text) heard(text);
   };
   listening = rec; $('mic').classList.add('on');
-  toast('מקשיב... למשל: "יש לי אימון היום בשעה 9, תזכורת שעה לפני"', 0);
+  toast(onTasks() ? 'מקשיב... למשל: "לשלוח חשבונית מחר"' : 'מקשיב... למשל: "יש לי אימון היום בשעה 9, תזכורת שעה לפני"', 0);
   rec.start();
 };
 
