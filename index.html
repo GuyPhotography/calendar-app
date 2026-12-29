@@ -135,14 +135,15 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
 .sheetHead #del[hidden]{display:grid;visibility:hidden}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 /* undo is just a back arrow */
-#toast.undo{left:0;right:0;width:62px;height:62px;padding:0;border-radius:50%;display:grid;place-items:center;border-color:var(--accent)}
+#toast.undo{left:0;right:0;width:56px;height:56px;padding:0;border-radius:50%;display:grid;place-items:center;border-color:var(--accent)}
 #toast.undo[hidden]{display:none}
-#toast.undo svg{width:28px;height:28px}
+#toast.undo svg{width:25px;height:25px}
 /* delete animation */
-.ghost,.bin,.bit{position:fixed;margin:0;pointer-events:none;z-index:50}
-.bin{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:#e5484d;color:#fff}
-.bin svg{width:32px;height:32px}
-.bit{width:10px;height:10px;border-radius:3px}
+.ghost,.bin,.bit{position:fixed;will-change:transform,filter;margin:0;pointer-events:none;z-index:50}
+.bin{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:#e5484d;color:#fff}
+.bin svg{width:26px;height:26px}
+.bit{width:18px;height:4px;border-radius:4px}
+.ring{position:fixed;width:52px;height:52px;border-radius:50%;border:3px solid;pointer-events:none;z-index:49}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -340,7 +341,7 @@ function closeSheet(then){
 }
 
 function toastUndo(before){
-  toast('', 8000);
+  toast('', 3000);
   $('toast').hidden = false;
   $('toast').classList.add('undo');
   $('toast').setAttribute('aria-label', 'ביטול');
@@ -348,34 +349,48 @@ function toastUndo(before){
   $('toast').onclick = () => { events = JSON.parse(before); persist(); render(); toast('', 0); };
 }
 
-// the card is squeezed into a trash can and bursts
+// the card stretches, streaks into a trash can, and leaves a ripple of light trails
 function poof(id, color){
   const card = document.querySelector(`.item[data-id="${id}"]`);
   if (!card || !card.animate || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   const r = card.getBoundingClientRect(), x = r.left + r.width/2, y = r.top + r.height/2;
   const fly = (node, frames, options) => { document.body.append(node); node.animate(frames, {fill: 'both', ...options}); setTimeout(() => node.remove(), options.duration + (options.delay || 0) + 50); };
 
-  const ghost = card.cloneNode(true);
-  ghost.classList.add('ghost'); ghost.style.animation = 'none';
-  Object.assign(ghost.style, {left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px'});
-  fly(ghost, [{transform: 'none', opacity: 1}, {transform: 'scale(1.05) rotate(-3deg)', opacity: 1, offset: .25}, {transform: 'scale(.04) rotate(50deg)', opacity: 0}],
-    {duration: 520, easing: 'cubic-bezier(.5,0,.8,.4)'});
+  // two faint copies trail behind the card: that is the motion blur
+  [0, 45, 90].forEach((delay, i) => {
+    const ghost = card.cloneNode(true);
+    ghost.classList.add('ghost'); ghost.removeAttribute('data-id'); ghost.style.animation = 'none';
+    Object.assign(ghost.style, {left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px'});
+    const see = [1, .45, .22][i];
+    fly(ghost, [{transform: 'none', opacity: see, filter: 'blur(0)'},
+      {transform: 'scale(1.03,.94)', opacity: see, filter: `blur(${i*2}px)`, offset: .25},
+      {transform: 'scale(.7,.35)', opacity: see, filter: `blur(${6 + i*3}px)`, offset: .65},
+      {transform: 'scale(.05)', opacity: 0, filter: 'blur(14px)'}], {duration: 460, delay, easing: 'cubic-bezier(.55,0,.85,.35)'});
+  });
 
   const bin = el('span', 'bin');
   bin.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
-  Object.assign(bin.style, {left: x - 32 + 'px', top: y - 32 + 'px'});
-  fly(bin, [{transform: 'scale(0)'}, {transform: 'scale(1.25)', offset: .25}, {transform: 'scale(1) rotate(-14deg)', offset: .45},
-    {transform: 'rotate(14deg)', offset: .6}, {transform: 'rotate(0)', opacity: 1, offset: .75}, {transform: 'scale(0)', opacity: 0}], {duration: 1100});
+  Object.assign(bin.style, {left: x - 26 + 'px', top: y - 26 + 'px'});
+  fly(bin, [{transform: 'scale(.3)', opacity: 0, filter: 'blur(10px)'},
+    {transform: 'scale(1.15)', opacity: 1, filter: 'blur(0)', offset: .3},
+    {transform: 'scale(.92)', offset: .42}, {transform: 'scale(1)', opacity: 1, filter: 'blur(0)', offset: .7},
+    {transform: 'translateY(-26px) scale(.6)', opacity: 0, filter: 'blur(8px)'}], {duration: 800, delay: 160, easing: 'ease-out'});
 
-  for (let i = 0; i < 22; i++){
+  const ring = el('span', 'ring');
+  ring.style.borderColor = color;
+  Object.assign(ring.style, {left: x - 26 + 'px', top: y - 26 + 'px'});
+  fly(ring, [{transform: 'scale(.6)', opacity: .9, filter: 'blur(0)'}, {transform: 'scale(3.2)', opacity: 0, filter: 'blur(6px)'}],
+    {duration: 520, delay: 430, easing: 'cubic-bezier(.15,.8,.3,1)'});
+
+  for (let i = 0; i < 12; i++){
     const bit = el('span', 'bit');
-    bit.style.background = [color, '#e5484d', '#22d3ee'][i % 3];
-    Object.assign(bit.style, {left: x - 5 + 'px', top: y - 5 + 'px'});
-    const angle = i / 22 * Math.PI * 2, far = 70 + Math.random() * 90;
-    const dx = Math.cos(angle) * far, dy = Math.sin(angle) * far;
-    fly(bit, [{transform: 'scale(0)', opacity: 0}, {transform: 'scale(1)', opacity: 1, offset: .05},
-      {transform: `translate(${dx}px,${dy}px) rotate(220deg)`, opacity: 1, offset: .65},
-      {transform: `translate(${dx*1.15}px,${dy + 70}px) rotate(360deg) scale(.3)`, opacity: 0}], {duration: 850, delay: 420, easing: 'ease-out'});
+    bit.style.background = `linear-gradient(90deg,transparent,${i % 2 ? color : '#fff'})`;
+    Object.assign(bit.style, {left: x - 9 + 'px', top: y - 2 + 'px'});
+    const angle = i / 12 * 360 + Math.random() * 16, far = 55 + Math.random() * 35;
+    fly(bit, [{transform: `rotate(${angle}deg) translateX(18px) scaleX(.3)`, opacity: 0, filter: 'blur(0)'},
+      {transform: `rotate(${angle}deg) translateX(${far * .7}px) scaleX(2)`, opacity: 1, filter: 'blur(1px)', offset: .4},
+      {transform: `rotate(${angle}deg) translateX(${far}px) scaleX(.2)`, opacity: 0, filter: 'blur(3px)'}],
+      {duration: 480, delay: 430, easing: 'cubic-bezier(.15,.8,.3,1)'});
   }
 }
 
