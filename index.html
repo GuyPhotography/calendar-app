@@ -55,7 +55,8 @@ input,select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--in
 #lock .keep input{width:auto;margin:0}
 #lock button{width:100%;background:var(--accent);color:#fff;font-weight:700;border-radius:14px;padding:13px}
 #lockMsg{color:#e5484d;min-height:22px}
-#logout{display:block;margin:28px auto 0;color:var(--muted);font-size:13px}
+#logout,#fingerToggle{display:block;margin:20px auto 0;color:var(--muted);font-size:13px}
+#lock #finger{margin-top:10px;background:var(--card);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -64,6 +65,7 @@ input,select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--in
   <label>סיסמה<input id="pw" type="password" required autocomplete="current-password"></label>
   <label class="keep"><input id="keep" type="checkbox" checked> זכור אותי במכשיר הזה</label>
   <button>כניסה</button>
+  <button type="button" id="finger" hidden>כניסה עם טביעת אצבע</button>
   <p id="lockMsg" role="alert"></p>
 </form>
 <main hidden>
@@ -76,6 +78,7 @@ input,select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--in
   <div class="cal"><div class="grid" id="grid"></div></div>
   <h2 id="dayTitle"></h2>
   <div id="list"></div>
+  <button id="fingerToggle" hidden></button>
   <button id="logout">התנתקות</button>
 </main>
 <button id="add" hidden>+ אירוע חדש</button>
@@ -275,7 +278,8 @@ $('lock').onsubmit = async ev => {
   ev.preventDefault();
   $('lockMsg').textContent = '';
   if (await derive($('pw').value) !== HASH){ $('lockMsg').textContent = 'סיסמה שגויה'; return; }
-  try { ($('keep').checked ? localStorage : sessionStorage).setItem(AUTH, HASH); } catch {}
+  if (!localStorage.getItem(FINGER))
+    try { ($('keep').checked ? localStorage : sessionStorage).setItem(AUTH, HASH); } catch {}
   $('pw').value = '';
   unlocked(true);
 };
@@ -285,7 +289,62 @@ $('logout').onclick = () => {
   unlocked(false);
 };
 
-unlocked(localStorage.getItem(AUTH) === HASH || sessionStorage.getItem(AUTH) === HASH);
+// Fingerprint (WebAuthn): the phone checks the finger itself; the app only gets a yes or no.
+// Once enabled, every opening asks for it, and the password stays as a fallback.
+const FINGER = 'calendar.finger';
+const random = () => crypto.getRandomValues(new Uint8Array(32));
+let canFinger = false;
+
+function showFinger(){
+  const on = !!localStorage.getItem(FINGER);
+  $('finger').hidden = !on;
+  $('fingerToggle').hidden = !canFinger;
+  $('fingerToggle').textContent = on ? 'ביטול כניסה בטביעת אצבע' : 'הפעלת כניסה בטביעת אצבע';
+}
+
+$('fingerToggle').onclick = async () => {
+  if (localStorage.getItem(FINGER)){
+    localStorage.removeItem(FINGER);
+  } else {
+    try {
+      const cred = await navigator.credentials.create({publicKey:{
+        challenge: random(),
+        rp: {name:'קלנדר'},
+        user: {id: random(), name:'calendar', displayName:'קלנדר'},
+        pubKeyCredParams: [{type:'public-key', alg:-7}, {type:'public-key', alg:-257}],
+        authenticatorSelection: {authenticatorAttachment:'platform', userVerification:'required'},
+        timeout: 60000
+      }});
+      localStorage.setItem(FINGER, btoa(String.fromCharCode(...new Uint8Array(cred.rawId))));
+      localStorage.removeItem(AUTH); sessionStorage.removeItem(AUTH);
+    } catch { alert('לא הצלחתי להפעיל טביעת אצבע'); }
+  }
+  showFinger();
+};
+
+async function fingerLogin(){
+  $('lockMsg').textContent = '';
+  try {
+    const id = Uint8Array.from(atob(localStorage.getItem(FINGER)), c => c.charCodeAt(0));
+    await navigator.credentials.get({publicKey:{
+      challenge: random(),
+      allowCredentials: [{type:'public-key', id}],
+      userVerification: 'required',
+      timeout: 60000
+    }});
+    unlocked(true);
+  } catch { $('lockMsg').textContent = 'הזיהוי לא עבר, אפשר להיכנס עם הסיסמה'; }
+}
+$('finger').onclick = fingerLogin;
+
+window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable()
+  .then(yes => { canFinger = yes; showFinger(); });
+showFinger();
+
+const remembered = !localStorage.getItem(FINGER) &&
+  (localStorage.getItem(AUTH) === HASH || sessionStorage.getItem(AUTH) === HASH);
+unlocked(remembered);
+if (localStorage.getItem(FINGER)) fingerLogin();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
 render();
