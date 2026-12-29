@@ -124,26 +124,12 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
   <div class="cal"><div class="grid" id="grid"></div></div>
   <h2 id="dayTitle"></h2>
   <div id="list"></div>
-  <button id="aiToggle">חיבור Claude להבנת דיבור</button>
   <button id="fingerToggle" hidden></button>
-  <button id="logout">התנתקות</button>
 </main>
 <button id="add" hidden>+ אירוע חדש</button>
 <button id="mic" hidden aria-label="הוספה בדיבור">🎤</button>
 <div id="toast" role="status" hidden></div>
 
-<dialog id="aiSheet">
-  <form id="aiForm" method="dialog">
-    <p>כדי שההקלטה תובן כמו שצריך, מדביקים כאן מפתח API של Claude (מ-platform.claude.com, בתשלום לפי שימוש). המפתח נשמר רק במכשיר הזה.</p>
-    <label>מפתח<input id="aiKey" type="password" autocomplete="off" dir="ltr" placeholder="sk-ant-..."></label>
-    <div class="actions">
-      <button class="save" value="save">שמור</button>
-      <button type="button" id="aiCancel">ביטול</button>
-    </div>
-  </form>
-</dialog>
-
-<!-- focus goes to the sheet itself, so the phone keyboard opens only when a field is tapped -->
 <dialog id="sheet">
   <form id="form" method="dialog" tabindex="-1" autofocus style="outline:0">
     <label>מה קורה?<input name="title" required autocomplete="off" placeholder="למשל: רופא שיניים"></label>
@@ -151,6 +137,7 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
       <label>תאריך<input name="date" type="date" required></label>
       <label>שעה<input name="time" type="time"></label>
     </div>
+    <label>עד תאריך (רק לאירוע של כמה ימים)<input name="end" type="date"></label>
     <label>תזכורת
       <select name="remind">
         <option value="">בלי</option>
@@ -171,7 +158,16 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
 </dialog>
 
 <script>
-const COLORS = ['#5b5bd6','#e5484d','#f5a524','#30a46c','#0091ff'];
+const COLORS = ['#2563eb','#30a46c','#f5c518','#e5484d','#8b8d98'];
+// color by type, checked in this order: a "production meeting" is a meeting, not a shoot
+const TYPES = [
+  [/ישיב|פגיש/, '#f5c518'],
+  [/סיור|לוקיי?שן|איסוף|החזרת ציוד|העמסה|פריקה|הובלה/, '#e5484d'],
+  [/אימון|אימונים|כושר|ריצה|יוגה|פילאטיס|שחייה/, '#30a46c'],
+  [/הפק|צילום|צילומים|שוטינג/, '#2563eb']
+];
+const autoColor = title => (TYPES.find(t => t[0].test(title)) || [null, '#8b8d98'])[1];
+let pickedColor = false;
 const KEY = 'calendar.events';
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,'0');
@@ -195,7 +191,9 @@ function el(tag, cls, text){
   return e;
 }
 
-const onDay = d => events.filter(e => e.date === d).sort((a,b) => a.time.localeCompare(b.time));
+const onDay = d => events.filter(e => e.date <= d && d <= (e.end || e.date)).sort((a,b) => a.time.localeCompare(b.time));
+
+const short = d => +d.slice(8) + '/' + +d.slice(5,7);
 
 function render(){
   $('title').textContent = view.toLocaleDateString('he-IL',{month:'long',year:'numeric'});
@@ -223,7 +221,7 @@ function render(){
     const b = el('button','item');
     const bar = el('span','bar'); bar.style.background = e.color;
     const text = el('span');
-    text.append(el('b',null,e.title), el('small',null,(e.time || 'כל היום') + (e.remind !== '' ? ' · עם תזכורת' : '')));
+    text.append(el('b',null,e.title), el('small',null,(e.time || 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
     b.append(bar, text);
     b.onclick = () => open(e);
     return b;
@@ -243,8 +241,10 @@ function open(e){
   f.title.value = e?.title || '';
   f.date.value = e?.date || selected;
   f.time.value = e?.time || '';
+  f.end.value = e?.end || '';
+  pickedColor = false;
   f.remind.value = e?.remind ?? '';
-  f.color.value = e?.color || COLORS[0];
+  f.color.value = e?.color || autoColor('');
   $('del').hidden = !e;
   $('sheet').showModal();
 }
@@ -253,7 +253,7 @@ function read(){
   const f = $('form').elements;
   return {
     id: editing?.id || String(Date.now()),
-    title: f.title.value.trim(), date: f.date.value, time: f.time.value,
+    title: f.title.value.trim(), date: f.date.value, time: f.time.value, end: f.end.value > f.date.value ? f.end.value : '',
     remind: f.remind.value, color: f.color.value
   };
 }
@@ -267,6 +267,11 @@ $('form').onsubmit = () => {
   persist(); render();
   if (ev.remind !== '' && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
 };
+
+$('form').elements.title.addEventListener('input', () => {
+  if (!pickedColor) $('form').elements.color.value = autoColor($('form').elements.title.value);
+});
+$('colors').addEventListener('change', () => pickedColor = true);
 
 $('add').onclick = () => open();
 $('cancel').onclick = () => $('sheet').close();
@@ -337,15 +342,9 @@ $('lock').onsubmit = async ev => {
   ev.preventDefault();
   $('lockMsg').textContent = '';
   if (await derive($('pw').value) !== HASH){ $('lockMsg').textContent = 'סיסמה שגויה'; return; }
-  if (!localStorage.getItem(FINGER))
-    try { ($('keep').checked ? localStorage : sessionStorage).setItem(AUTH, HASH); } catch {}
+  try { sessionStorage.setItem(AUTH, HASH); if ($('keep').checked) localStorage.setItem(AUTH, HASH); } catch {}
   $('pw').value = '';
   unlocked(true);
-};
-
-$('logout').onclick = () => {
-  localStorage.removeItem(AUTH); sessionStorage.removeItem(AUTH);
-  unlocked(false);
 };
 
 // Fingerprint (WebAuthn): the phone checks the finger itself; the app only gets a yes or no.
@@ -357,14 +356,11 @@ let canFinger = false;
 function showFinger(){
   const on = !!localStorage.getItem(FINGER);
   $('finger').hidden = !on;
-  $('fingerToggle').hidden = !canFinger;
-  $('fingerToggle').textContent = on ? 'ביטול כניסה בטביעת אצבע' : 'הפעלת כניסה בטביעת אצבע';
+  $('fingerToggle').hidden = !canFinger || on;
+  $('fingerToggle').textContent = 'הפעלת כניסה בטביעת אצבע';
 }
 
 $('fingerToggle').onclick = async () => {
-  if (localStorage.getItem(FINGER)){
-    localStorage.removeItem(FINGER);
-  } else {
     try {
       const cred = await navigator.credentials.create({publicKey:{
         challenge: random(),
@@ -375,9 +371,8 @@ $('fingerToggle').onclick = async () => {
         timeout: 60000
       }});
       localStorage.setItem(FINGER, btoa(String.fromCharCode(...new Uint8Array(cred.rawId))));
-      localStorage.removeItem(AUTH); sessionStorage.removeItem(AUTH);
+      localStorage.removeItem(AUTH); sessionStorage.setItem(AUTH, HASH);
     } catch { alert('לא הצלחתי להפעיל טביעת אצבע'); }
-  }
   showFinger();
 };
 
@@ -391,6 +386,7 @@ async function fingerLogin(){
       userVerification: 'required',
       timeout: 60000
     }});
+    sessionStorage.setItem(AUTH, HASH); // survives a refresh, gone when the app is closed
     unlocked(true);
   } catch { $('lockMsg').textContent = 'הזיהוי לא עבר, אפשר להיכנס עם הסיסמה'; }
 }
@@ -400,10 +396,10 @@ window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable()
   .then(yes => { canFinger = yes; showFinger(); });
 showFinger();
 
-const remembered = !localStorage.getItem(FINGER) &&
-  (localStorage.getItem(AUTH) === HASH || sessionStorage.getItem(AUTH) === HASH);
+const remembered = sessionStorage.getItem(AUTH) === HASH ||
+  (!localStorage.getItem(FINGER) && localStorage.getItem(AUTH) === HASH);
 unlocked(remembered);
-if (localStorage.getItem(FINGER)) fingerLogin();
+if (!remembered && localStorage.getItem(FINGER)) fingerLogin();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
 
@@ -464,6 +460,12 @@ function parseSpeech(said, now = new Date()){
     if (date < new Date(now.getFullYear(), now.getMonth(), now.getDate())) date.setFullYear(date.getFullYear()+1);
   }
 
+  let span = 1;
+  if (take('(?:לאורך |למשך )?(?:ל)?יומיים')) span = 2;
+  else if ((m = take('(?:לאורך |למשך )?ל?-?(\\d{1,2}) ימים'))) span = +m[1];
+  let end = '';
+  if (span > 1){ const last = new Date(date); last.setDate(last.getDate() + span - 1); end = iso(last); }
+
   let time = '';
   m = take('(?:בשעה |ב-?|ב )' + HOUR + '( וחצי| ורבע)?');
   if (m){
@@ -476,63 +478,17 @@ function parseSpeech(said, now = new Date()){
 
   const title = t.replace(/(?<= )(?:יש לי|תוסיף(?: לי)?|תקבע(?: לי)?|תרשום(?: לי)?|נגיד|בבקשה)(?= )/g, '')
     .replace(/\s+/g, ' ').trim();
-  return {title: title || said.trim(), date: iso(date), time, remind};
-}
-
-// Claude understands free speech far better than the parser above
-const AI_KEY = 'calendar.aiKey';
-async function askClaude(said){
-  const now = new Date();
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    signal: AbortSignal.timeout(20000),
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': localStorage.getItem(AI_KEY),
-      'anthropic-version': '2023-06-01',
-      'anthropic-beta': 'server-side-fallback-2026-07-01',
-      'anthropic-dangerous-direct-browser-access': 'true'
-    },
-    body: JSON.stringify({
-      model: 'claude-opus-5-6',
-      max_tokens: 4000,
-      fallbacks: 'default',
-      system: `You turn a spoken Hebrew request into one calendar event. The text comes from speech recognition and may contain mistakes; infer what the speaker meant. Now: ${iso(now)} ${pad(now.getHours())}:${pad(now.getMinutes())}, ${now.toLocaleDateString('en-US',{weekday:'long'})}. The week starts on Sunday. title: short Hebrew title without the date, time or reminder words. date: YYYY-MM-DD. time: HH:MM in 24h, or empty if none was said. remind: minutes before the event, empty if no reminder was asked for; pick the closest allowed value.`,
-      messages: [{role:'user', content: said}],
-      output_config: {effort: 'low', format: {type: 'json_schema', schema: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          title: {type:'string'}, date: {type:'string'}, time: {type:'string'},
-          remind: {type:'string', enum: ['','0','10','30','60','1440']}
-        },
-        required: ['title','date','time','remind']
-      }}}
-    })
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  const data = await res.json();
-  if (data.stop_reason !== 'end_turn') throw new Error(data.stop_reason);
-  const ev = JSON.parse(data.content.find(b => b.type === 'text').text);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.date) || !/^(\d{2}:\d{2})?$/.test(ev.time)) throw new Error('format');
-  return ev;
+  return {title: title || said.trim(), date: iso(date), end, time, remind};
 }
 
 // Fills the form; nothing is saved until "save" is pressed
 function fill(ev){
   open();
   const f = $('form').elements;
-  f.title.value = ev.title; f.date.value = ev.date; f.time.value = ev.time; f.remind.value = ev.remind;
+  f.title.value = ev.title; f.color.value = autoColor(ev.title); f.end.value = ev.end; f.date.value = ev.date; f.time.value = ev.time; f.remind.value = ev.remind;
 }
 
-async function heard(said){
-  if (!localStorage.getItem(AI_KEY)){ toast('', 0); fill(parseSpeech(said)); return; }
-  toast('חושב...', 0);
-  try { const ev = await askClaude(said); toast('', 0); fill(ev); }
-  catch (err) {
-    toast(err.message === '401' ? 'המפתח לא תקין, מילאתי בלי Claude' : 'Claude לא ענה, מילאתי בלעדיו');
-    fill(parseSpeech(said));
-  }
-}
+const heard = said => { toast('', 0); fill(parseSpeech(said)); };
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let listening = null;
@@ -553,20 +509,7 @@ $('mic').onclick = () => {
   rec.start();
 };
 
-function showAi(){
-  $('aiToggle').textContent = localStorage.getItem(AI_KEY) ? 'ניתוק Claude מהדיבור' : 'חיבור Claude להבנת דיבור';
-}
-$('aiToggle').onclick = () => {
-  if (localStorage.getItem(AI_KEY)){ localStorage.removeItem(AI_KEY); showAi(); return; }
-  $('aiKey').value = ''; $('aiSheet').showModal();
-};
-$('aiCancel').onclick = () => $('aiSheet').close();
-$('aiForm').onsubmit = () => {
-  const key = $('aiKey').value.trim();
-  if (key) localStorage.setItem(AI_KEY, key);
-  $('aiKey').value = ''; showAi();
-};
-showAi();
+localStorage.removeItem('calendar.aiKey');
 </script>
 </body>
 </html>
