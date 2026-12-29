@@ -181,6 +181,13 @@ body.todo #newTask{left:84px}
 #newTask{position:fixed;left:16px;right:16px;bottom:calc(86px + env(safe-area-inset-bottom));max-width:448px;margin:auto;display:flex;gap:8px}
 #newTask input{flex:1;min-width:0;margin:0;background:var(--card);border-radius:28px;padding:13px 18px;box-shadow:0 8px 24px #0004}
 #newTask button{width:52px;height:52px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:28px;box-shadow:0 10px 30px #0ea5e966}
+/* the month we are in stands out; other months are toned down and "today" lights up to lead back */
+.cal{position:relative;transition:box-shadow .3s,filter .3s}
+main.current .cal{border:2px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,var(--grad) border-box;box-shadow:0 0 38px -6px #0ea5e9b3}
+main.current .cal::after{content:'החודש הנוכחי';position:absolute;top:-11px;right:22px;background:var(--grad);color:#fff;font-size:12px;font-weight:700;padding:1px 12px;border-radius:12px;animation:pop .4s cubic-bezier(.34,1.8,.64,1)}
+main:not(.current) .cal{filter:saturate(.25);border-style:dashed;box-shadow:none}
+main:not(.current) h1#title{background:none;color:var(--muted)}
+main:not(.current) #today{background:var(--grad);color:#fff;box-shadow:0 0 18px #0ea5e999}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -336,6 +343,7 @@ function render(){
   grid.replaceChildren(...['א','ב','ג','ד','ה','ו','ש'].map(d => el('div','dow',d)));
   const start = new Date(view); start.setDate(1 - view.getDay());
   const today = iso(new Date());
+  document.querySelector('main').classList.toggle('current', iso(view).slice(0,7) === today.slice(0,7));
   for (let i = 0; i < 42; i++){
     const d = new Date(start); d.setDate(start.getDate()+i);
     const key = iso(d);
