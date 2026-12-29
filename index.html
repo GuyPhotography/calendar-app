@@ -736,7 +736,7 @@ render();
 addEventListener('click', event => {
   const root = document.documentElement;
   if (document.fullscreenElement || !root.requestFullscreen) return;
-  if (event.target.closest?.('#gcal')) return; // Google's window needs this tap
+  if (event.target.closest?.('#gcal') || renewDue(event.target)) return; // Google's window needs this tap
   if (!matchMedia('(pointer:coarse)').matches) return;
   if (matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
   root.requestFullscreen({navigationUI:'hide'}).catch(() => {});
@@ -748,7 +748,15 @@ let GOOGLE_CLIENT_ID = '15168578595-csd6bhp7rk9mjg2n60grn6emd6ibmicb.apps.google
 const GSYNC = 'calendar.gsync'; // event id -> what was last sent
 const GAPI = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const GCOLORS = {'#2563eb':'9', '#30a46c':'10', '#f5c518':'5', '#e5484d':'11', '#8b8d98':'8'};
-let token = null, tokenUntil = 0, tokenClient = null, syncing = false, again = false;
+let token = null, tokenUntil = 0, tokenClient = null, syncing = false, again = false, quiet = false;
+// Google's pass lasts an hour; keeping it means reopening the app does not ask again
+const GTOKEN = 'calendar.gtoken', GHINT = 'calendar.ghint';
+try { const s = JSON.parse(localStorage.getItem(GTOKEN)); if (Date.now() < s.until) { token = s.token; tokenUntil = s.until; } } catch {}
+const live = () => !!token && Date.now() < tokenUntil;
+// taps that change an event: when the hour is over, they also renew the pass
+function renewDue(target){
+  return !live() && !!target?.closest?.('.actions .save, #del, #menuDel, #toast.undo') && !!sent() && !!window.google?.accounts && $('todos').hidden;
+}
 
 const sent = () => { try { return JSON.parse(localStorage.getItem(GSYNC)); } catch { return null; } };
 const googleId = id => 'cal' + id;
@@ -778,9 +786,8 @@ function pending(){
 
 function showGoogle(){
   const connected = !!sent(), {put, gone} = pending(), waiting = put.length + gone.length;
-  const live = token && Date.now() < tokenUntil;
-  $('gcal').hidden = !GOOGLE_CLIENT_ID || $('add').hidden || (connected && (!waiting || live));
-  if (!$('gcal').hidden) loadGoogle();
+  $('gcal').hidden = !GOOGLE_CLIENT_ID || $('add').hidden || (connected && (!waiting || live()));
+  if (connected || !$('gcal').hidden) loadGoogle();
   $('gcal').textContent = connected ? `🔄 לעדכן את היומן של גוגל (${waiting})` : '📅 חיבור ליומן של גוגל';
 }
 
@@ -789,7 +796,7 @@ async function call(method, url, body){
 }
 
 async function sync(){
-  if (!sent() || !token || Date.now() >= tokenUntil) return showGoogle();
+  if (!sent() || !live()) return showGoogle();
   if (syncing){ again = true; return; }
   syncing = true;
   try {
@@ -805,6 +812,8 @@ async function sync(){
       if (res.status === 409) res = await call('PUT', `${GAPI}/${body.id}`, body); // already there
       if (!res.ok) throw res.status;
       mark(e.id, JSON.stringify(body));
+      const email = (await res.json?.().catch(() => null))?.creator?.email;
+      if (email) localStorage.setItem(GHINT, email); // so renewing does not ask which account
     }
     for (const id of gone){
       const res = await call('DELETE', `${GAPI}/${googleId(id)}`);
@@ -812,7 +821,7 @@ async function sync(){
       mark(id);
     }
   } catch (err) {
-    if (err === 401) token = null;
+    if (err === 401){ token = null; localStorage.removeItem(GTOKEN); }
     toast('לא הצלחתי לעדכן את היומן של גוגל', 5000);
   }
   syncing = false;
@@ -821,19 +830,22 @@ async function sync(){
 }
 
 // Google opens its own window, so this has to start from a tap
-function connectGoogle(){
+function connectGoogle(silent){
+  quiet = silent === true;
   const ask = () => {
     tokenClient ||= google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
       scope: 'https://www.googleapis.com/auth/calendar.events',
+      login_hint: localStorage.getItem(GHINT) || undefined,
       callback: r => {
-        if (!r.access_token) return toast('החיבור לגוגל לא אושר');
+        if (!r.access_token) return quiet || toast('החיבור לגוגל לא אושר');
         token = r.access_token; tokenUntil = Date.now() + (r.expires_in - 60) * 1000;
+        localStorage.setItem(GTOKEN, JSON.stringify({token, until: tokenUntil}));
         if (!sent()) localStorage.setItem(GSYNC, '{}');
-        toast('מחובר ליומן של גוגל ✓');
+        if (!quiet) toast('מחובר ליומן של גוגל ✓'); // quiet: keep the undo arrow on screen
         sync();
       },
-      error_callback: err => toast(err?.type === 'popup_failed_to_open' ? 'הדפדפן חסם את החלון של גוגל. לחץ שוב' : 'החלון של גוגל נסגר לפני שאושר', 6000)
+      error_callback: err => quiet || toast(err?.type === 'popup_failed_to_open' ? 'הדפדפן חסם את החלון של גוגל. לחץ שוב' : 'החלון של גוגל נסגר לפני שאושר', 6000)
     });
     tokenClient.requestAccessToken({prompt: ''});
   };
@@ -852,8 +864,10 @@ function loadGoogle(){
 $('title').parentElement.after($('gcal')); // at the top: nothing floats over it there
 $('gcal').onclick = connectGoogle;
 addEventListener('saved', sync);
+addEventListener('click', e => { if (renewDue(e.target)) connectGoogle(true); }, true);
 new MutationObserver(showGoogle).observe($('add'), {attributes: true});
 showGoogle();
+sync(); // anything still waiting goes out now
 
 // ---- Voice ----
 let toastTimer;
