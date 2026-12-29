@@ -464,22 +464,53 @@ function parseSpeech(said, now = new Date()){
 
   const date = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   let m;
-  if (take('מחרתיים')) date.setDate(date.getDate()+2);
+  // written dates: "בין ה-14 ל-16 בינואר", "מ-14/1 עד 16/1", "ב-3 בפברואר"
+  const MONTH = '(?:/(\\d{1,2})|\\.(\\d{1,2})| ?[בל]?-?(?:חודש )?(ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר))';
+  const NUM = '(?:ה[- ]?|-)?(\\d{1,2})';
+  const LEAD = '(?:(?:בין|מה|מ|ב|ל|מתאריך|בתאריך|בתאריכים)[- ]?)?(?:ה?תאריכים |תאריך )?';
+  const TO = '(?: עד(?: ל| ה)?| ל| ו| ?[-–])[- ]?';
+  const monthNo = (...found) => {
+    const name = found.find(Boolean);
+    if (!name) return undefined;
+    if (/\d/.test(name)) return name - 1;
+    return ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'].indexOf(name === 'מרס' ? 'מרץ' : name);
+  };
+  let dated = null; // [first day, last day or null]
+  const between = (d1, m1, d2, m2) => {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endMonth = m2 ?? m1 ?? now.getMonth();
+    const startMonth = m1 ?? (d2 !== null && d1 > d2 ? endMonth - 1 : endMonth);
+    const first = new Date(now.getFullYear(), startMonth, d1);
+    const last = d2 === null ? first : new Date(now.getFullYear(), endMonth, d2);
+    if (first > last) first.setFullYear(first.getFullYear() - 1);
+    if (last < today){
+      if (m2 === undefined && m1 === undefined){ first.setMonth(first.getMonth()+1); if (d2 !== null) last.setMonth(last.getMonth()+1); }
+      else { first.setFullYear(first.getFullYear()+1); if (d2 !== null) last.setFullYear(last.getFullYear()+1); }
+    }
+    return [first, d2 === null ? null : last];
+  };
+  if ((m = take(LEAD + NUM + MONTH + '?' + TO + NUM + MONTH))){
+    dated = between(+m[1], monthNo(m[2], m[3], m[4]), +m[5], monthNo(m[6], m[7], m[8]));
+  } else if ((m = take('(?:בין (?:ה?תאריכים )?ה[- ]?|בין ה?תאריכים |מה[- ]?)(\\d{1,2})' + TO + NUM))){
+    dated = between(+m[1], undefined, +m[2], undefined);
+  } else if ((m = take(LEAD + NUM + MONTH))){
+    dated = between(+m[1], monthNo(m[2], m[3], m[4]), null, undefined);
+  }
+
+  if (dated) date.setTime(dated[0].getTime());
+  else if (take('מחרתיים')) date.setDate(date.getDate()+2);
   else if (take('מחר')) date.setDate(date.getDate()+1);
   else if (take('היום|הערב')) { if (said.includes('הערב')) t += 'בערב '; }
   else if ((m = take('(?:ביום |ב?יום ה?)(' + DAYS.join('|') + ')|ב(שבת)'))){
     const want = DAYS.indexOf(m[1] || m[2]);
     date.setDate(date.getDate() + ((want - date.getDay() + 7) % 7 || 7));
-  } else if ((m = take('ב[- ]?(\\d{1,2})[/.](\\d{1,2})'))){
-    date.setMonth(m[2]-1, +m[1]);
-    if (date < new Date(now.getFullYear(), now.getMonth(), now.getDate())) date.setFullYear(date.getFullYear()+1);
   }
 
   let span = 1;
   if (take('(?:לאורך |למשך )?(?:ל)?יומיים')) span = 2;
   else if ((m = take('(?:לאורך |למשך )?ל?-?(\\d{1,2}) ימים'))) span = +m[1];
-  let end = '';
-  if (span > 1){ const last = new Date(date); last.setDate(last.getDate() + span - 1); end = iso(last); }
+  let end = dated && dated[1] && dated[1] > dated[0] ? iso(dated[1]) : '';
+  if (!end && span > 1){ const last = new Date(date); last.setDate(last.getDate() + span - 1); end = iso(last); }
 
   let time = '';
   m = take('(?:בשעה |ב-?|ב )' + HOUR + '( וחצי| ורבע)?');
