@@ -20,7 +20,7 @@ header{display:flex;align-items:center;gap:8px;margin-bottom:14px}
 h1{font-size:26px;margin:0;flex:1}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .nav{min-width:40px;height:40px;border-radius:20px;background:var(--card);padding:0 12px;font-size:18px}
-#today{font-size:14px}
+#today{width:46px;height:46px;border-radius:50%;padding:0;font-size:21px;display:grid;place-items:center;transition:transform .15s,box-shadow .25s,background .25s}#today:active{transform:scale(.86)}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
 .dow{color:var(--muted);font-size:12px;padding:4px 0}
 .cal{background:var(--card);border-radius:20px;padding:10px}
@@ -210,6 +210,37 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 #add{left:auto;right:18px;transform:none;width:56px;height:56px;padding:0;border-radius:50%;display:grid;place-items:center}
 #add:active{transform:scale(.9)}
 #add svg{width:32px;height:32px;stroke-width:2.6}
+/* date, time and list pickers in the app's own look (the phone's plain ones stay hidden) */
+.native{display:none!important}
+.pick{display:block;width:100%;margin-top:4px;padding:11px;border-radius:14px;border:1px solid #ffffff1f;background:color-mix(in srgb,var(--bg) 60%,transparent);color:var(--ink);font-size:15px;font-weight:600;min-height:45px}
+.pick.blank{color:var(--muted);font-weight:400}
+#picker{width:min(340px,92vw);max-height:90vh;margin:auto;padding:16px;border-radius:28px;border:1px solid #ffffff2e;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);box-shadow:0 24px 70px #000b,0 0 50px -12px #0ea5e9}
+#picker[open]{animation:menuIn .34s cubic-bezier(.2,1.4,.4,1)}
+#picker[open].closing{animation:menuOut .16s ease-in forwards}
+#picker::backdrop{background:#0007;animation:fade .25s ease}
+.pickHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.pickHead b{font-size:20px;font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+#picker .grid.from-right{animation:fromRight .25s ease}
+#picker .grid.from-left{animation:fromLeft .25s ease}
+.cells{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:12px;direction:ltr}
+.cells button{padding:9px 0;border-radius:12px;background:var(--bg);font-weight:600;animation:rise .25s ease backwards}
+.cells button.on{background:var(--grad);color:#fff}
+.pickName{display:block;color:var(--muted);font-size:13px;margin:0 4px 6px}
+.choices{display:flex;flex-direction:column;gap:7px}
+.choices button{padding:12px;border-radius:14px;background:var(--bg);font-weight:600;animation:rise .28s ease backwards}
+.choices button.on{background:var(--grad);color:#fff}
+.pickFoot{display:flex;gap:8px;margin-top:12px}
+.pickFoot button{flex:1;padding:12px;border-radius:14px;background:var(--bg);font-weight:700}
+.pickFoot .ok{background:var(--grad);color:#fff}
+#keep{appearance:none;width:42px;height:24px;border-radius:14px;background:var(--line);position:relative;padding:0;cursor:pointer;transition:background .25s}
+#keep::after{content:'';position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .25s cubic-bezier(.34,1.8,.64,1)}
+#keep:checked{background:var(--grad)}
+#keep:checked::after{transform:translateX(-18px)}
+#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60}
+/* the tick: one clean circle, painted right up to its edge, with a drawn mark */
+.task .check{width:28px;height:28px;aspect-ratio:1;border-radius:50%;overflow:hidden;line-height:0}
+.task.done .check{border:0;background:var(--grad) border-box}
+.check svg{width:17px;height:17px;stroke-width:3.2}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -228,10 +259,8 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 <main hidden>
   <header>
     <h1 id="title"></h1>
-    <button class="nav" id="today">היום</button>
+    <button class="nav" id="today" aria-label="חזרה להיום" title="חזרה להיום">📍</button>
     <!-- dir="ltr" stops right-to-left text from mirroring the arrows -->
-    <button class="nav" id="prev" dir="ltr" aria-label="החודש הקודם">›</button>
-    <button class="nav" id="next" dir="ltr" aria-label="החודש הבא">‹</button>
   </header>
   <div class="cal"><div class="grid" id="grid"></div></div>
   <h2 id="dayTitle"></h2>
@@ -255,6 +284,8 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 <div id="toast" role="status" hidden></div>
 
 <button type="button" id="gcal" hidden></button>
+
+<dialog id="picker" aria-label="בחירה"></dialog>
 
 <dialog id="menu">
   <div>
@@ -413,6 +444,7 @@ function openSheet(e){
   $('del').hidden = !e || !!e.draft;
   $('sheet').classList.remove('closing');
   dress();
+  syncPickers();
   $('sheet').showModal();
 }
 // the emoji and the glow follow what is typed
@@ -568,8 +600,6 @@ function slide(step){
   void g.offsetWidth; // restart the animation
   g.classList.add(step > 0 ? 'from-left' : 'from-right');
 }
-$('prev').onclick = () => slide(-1);
-$('next').onclick = () => slide(1);
 
 // swipe: finger moves right -> next month (it comes in from the left, like the arrows)
 let swipeFrom = null;
@@ -596,6 +626,152 @@ addEventListener('pointerdown', e => {
 });
 $('today').onclick = () => { selected = iso(new Date()); view = new Date(); view.setDate(1); render(); };
 
+// ---- the app's own pickers, standing in for every date, time and list field ----
+const fields = [...$('form').querySelectorAll('input[type=date], input[type=time], select')];
+function fieldText(f){
+  if (f.tagName === 'SELECT') return f.options[f.selectedIndex]?.text || 'בחירה';
+  if (!f.value) return f.type === 'date' ? 'בחירת תאריך' : 'בחירת שעה';
+  return f.type === 'date' ? new Date(f.value + 'T00:00').toLocaleDateString('he-IL', {day:'numeric', month:'long', year:'numeric'}) : f.value;
+}
+function syncPickers(){
+  for (const f of fields){
+    f.pick.textContent = fieldText(f);
+    f.pick.classList.toggle('blank', !f.value);
+  }
+}
+for (const f of fields){
+  f.pick = el('button', 'pick');
+  f.pick.type = 'button';
+  f.pick.onclick = () => openPicker(f);
+  f.classList.add('native');
+  f.after(f.pick);
+}
+function closePicker(){
+  $('picker').classList.add('closing');
+  setTimeout(() => { $('picker').close(); $('picker').classList.remove('closing'); }, 160);
+}
+function setField(f, value){
+  f.value = value;
+  syncPickers();
+  closePicker();
+}
+const button = (cls, text, tap) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = tap; return b; };
+function foot(...buttons){ const f = el('div','pickFoot'); f.append(...buttons); return f; }
+function openPicker(f){
+  const box = $('picker');
+  box.replaceChildren();
+  box.classList.remove('closing');
+  if (f.tagName === 'SELECT') pickFromList(box, f);
+  else if (f.type === 'date') pickDate(box, f);
+  else pickTime(box, f);
+  box.showModal();
+}
+function pickFromList(box, f){
+  const list = el('div','choices');
+  [...f.options].forEach((o, i) => {
+    const b = button(o.value === f.value ? 'on' : '', o.text, () => setField(f, o.value));
+    b.style.animationDelay = i * 35 + 'ms';
+    list.append(b);
+  });
+  box.append(list);
+}
+function pickDate(box, f){
+  const month = new Date((f.value || selected) + 'T00:00'); month.setDate(1);
+  const title = el('b'), grid = el('div','grid');
+  const move = step => { month.setMonth(month.getMonth() + step); draw(step > 0 ? 'from-left' : 'from-right'); };
+  const head = el('div','pickHead');
+  const back = button('nav','›', () => move(-1)), forward = button('nav','‹', () => move(1));
+  back.dir = forward.dir = 'ltr';
+  back.setAttribute('aria-label','החודש הקודם'); forward.setAttribute('aria-label','החודש הבא');
+  head.append(back, title, forward);
+  function draw(from){
+    title.textContent = month.toLocaleDateString('he-IL', {month:'long', year:'numeric'});
+    grid.replaceChildren(...['א','ב','ג','ד','ה','ו','ש'].map(d => el('div','dow',d)));
+    const start = new Date(month); start.setDate(1 - month.getDay());
+    for (let i = 0; i < 42; i++){
+      const d = new Date(start); d.setDate(start.getDate() + i);
+      const key = iso(d);
+      const b = button('day', d.getDate(), () => setField(f, key));
+      if (d.getMonth() !== month.getMonth()) b.classList.add('out');
+      if (key === iso(new Date())) b.classList.add('now');
+      if (key === f.value) b.classList.add('sel');
+      grid.append(b);
+    }
+    grid.classList.remove('from-left','from-right');
+    if (from){ void grid.offsetWidth; grid.classList.add(from); }
+  }
+  draw();
+  box.append(head, grid, foot(
+    button('ok','היום', () => setField(f, iso(new Date()))),
+    ...(f.required ? [] : [button('','בלי תאריך', () => setField(f, ''))]),
+    button('','חזרה', closePicker)));
+}
+function pickTime(box, f){
+  let [hour, minute] = (f.value || '09:00').split(':');
+  const shown = el('b');
+  const head = el('div','pickHead'); head.style.justifyContent = 'center'; head.append(shown);
+  const cells = (values, get, set) => {
+    const wrap = el('div','cells');
+    values.forEach((v, i) => {
+      const b = button(v === get() ? 'on' : '', v, () => {
+        set(v);
+        wrap.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+        shown.textContent = hour + ':' + minute;
+      });
+      b.style.animationDelay = i * 8 + 'ms';
+      wrap.append(b);
+    });
+    return wrap;
+  };
+  shown.textContent = hour + ':' + minute; shown.dir = 'ltr';
+  box.append(head,
+    el('span','pickName','שעה'), cells(Array.from({length:24}, (_, i) => pad(i)), () => hour, v => hour = v),
+    el('span','pickName','דקות'), cells(Array.from({length:12}, (_, i) => pad(i * 5)), () => minute, v => minute = v),
+    foot(button('ok','אישור', () => setField(f, hour + ':' + minute)), button('','בלי שעה', () => setField(f, '')), button('','חזרה', closePicker)));
+}
+$('picker').onclick = e => { if (e.target === $('picker')) closePicker(); }; // tap outside
+
+// a burst of paper when the last task is done
+function confetti(){
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  $('confetti')?.remove();
+  const c = el('canvas'); c.id = 'confetti';
+  const w = c.width = innerWidth, h = c.height = innerHeight;
+  document.body.append(c);
+  const g = c.getContext('2d'), colors = ['#2563eb','#0ea5e9','#22d3ee','#f5c518','#30a46c','#ff6b6f'];
+  const bits = Array.from({length: 110}, (_, i) => {
+    const left = i % 2 === 0; // two sprays, from the bottom corners toward the middle
+    return {x: left ? 0 : w, y: h * .8, vx: (left ? 1 : -1) * (1.5 + Math.random() * 6), vy: -(9 + Math.random() * 9),
+      size: 5 + Math.random() * 6, turn: Math.random() * 6, spin: (Math.random() - .5) * .35, color: colors[i % colors.length], round: i % 5 === 0};
+  });
+  let last = null, age = 0;
+  const frame = now => {
+    const step = Math.min(3, last === null ? 1 : (now - last) / 16.7);
+    last = now; age += step;
+    g.clearRect(0, 0, w, h);
+    g.globalAlpha = Math.max(0, Math.min(1, (160 - age) / 40));
+    for (const b of bits){
+      b.vy += .28 * step; b.vx *= Math.pow(.985, step); b.vy *= Math.pow(.99, step);
+      b.x += b.vx * step; b.y += b.vy * step; b.turn += b.spin * step;
+      g.save(); g.translate(b.x, b.y); g.rotate(b.turn); g.fillStyle = b.color;
+      if (b.round){ g.beginPath(); g.arc(0, 0, b.size / 2.4, 0, 7); g.fill(); }
+      else g.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2 * Math.abs(Math.cos(b.turn * 2)) + 1);
+      g.restore();
+    }
+    if (age < 160 && c.isConnected) requestAnimationFrame(frame); else c.remove();
+  };
+  requestAnimationFrame(frame);
+  setTimeout(() => c.remove(), 4000);
+}
+// the keyboard's enter only puts the keyboard away; saving is the save button's job
+for (const input of $('form').querySelectorAll('input:not([type=checkbox]):not([type=date]):not([type=time])')){
+  input.enterKeyHint = 'done';
+  input.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    input.blur();
+  });
+}
 // tasks tab
 const TASKS = 'calendar.todos';
 let tasks = [];
@@ -680,7 +856,7 @@ function purgeDone(){
 function renderTasks(){
   purgeDone();
   const done = tasks.filter(t => t.done).length, left = tasks.length - done;
-  $('left').textContent = !tasks.length ? 'אין משימות עדיין' : left === 1 ? 'משימה אחת נשארה' : left ? `${left} משימות נשארו` : 'הכול בוצע 🎉';
+  $('left').textContent = !tasks.length ? 'אין משימות עדיין' : left === 1 ? 'משימה אחת נשארה' : left ? `${left} משימות נשארו` : 'הכול בוצע';
   $('count').textContent = tasks.length ? `${done} מתוך ${tasks.length}` : '';
   $('track').style.width = (tasks.length ? done / tasks.length * 100 : 0) + '%';
   // the nearest last day on top, tasks without a date after them
@@ -699,6 +875,7 @@ function toggleTask(t){
   t.doneAt = t.done ? Date.now() : 0;
   fresh = t.id;
   saveTasks();
+  if (t.done && tasks.every(x => x.done)) setTimeout(confetti, 420); // after the slide
   if (!$('tasks').animate || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   const glide = 'cubic-bezier(.45,0,.2,1)';
   for (const node of parts()){
@@ -735,7 +912,8 @@ function toggleTask(t){
 function taskRow(t){
   const box = el('div', 'task' + (t.done ? ' done' : '') + (t.id === fresh ? ' fresh' : ''));
   box.dataset.id = t.id;
-  const check = el('button','check', t.done ? '✓' : '');
+  const check = el('button','check');
+  if (t.done) check.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   check.setAttribute('aria-label', t.done ? 'להחזיר לביצוע' : 'לסמן כבוצע');
   box.style.setProperty('--c', t.color);
   box.onclick = ev => openMenu(t, ev);
