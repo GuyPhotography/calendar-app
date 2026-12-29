@@ -169,6 +169,20 @@ const TYPES = [
 ];
 const autoColor = title => (TYPES.find(t => t[0].test(title)) || [null, '#8b8d98'])[1];
 let pickedColor = false;
+
+// emoji by title, first match wins; computed when shown, so older events get one too
+const EMOJI = [
+  [/יום הולדת|יומולדת/, '🎂'], [/חתונה|אירוסין/, '💍'],
+  [/ישיב|פגיש/, '🤝'], [/סיור|לוקיי?שן/, '📍'],
+  [/ריצה/, '🏃'], [/יוגה|פילאטיס/, '🧘'], [/שחייה|בריכה/, '🏊'], [/אימון|אימונים|כושר/, '💪'],
+  [/כתיב|תסריט|לכתוב/, '✍️'], [/עריכ|לערוך/, '✂️'], [/צילום|צילומים|שוטינג/, '📸'], [/הפק/, '🎬'],
+  [/איסוף|העמסה|פריקה|הובלה|ציוד|משלוח/, '📦'], [/טיסה|שדה תעופה/, '✈️'], [/נסיעה|טסט|מוסך|רכב|אוטו/, '🚗'],
+  [/שיניים/, '🦷'], [/רופא|בדיקה|מרפאה|תור ל/, '🩺'], [/תספורת|מספרה|ספר /, '💈'],
+  [/קפה/, '☕'], [/ארוחה|ארוחת|מסעדה|אוכל|צהריים/, '🍽️'], [/מסיבה/, '🎉'], [/הופעה|הצגה/, '🎭'], [/סרט|קולנוע/, '🍿'],
+  [/שיחה|טלפון|להתקשר/, '📞'], [/תשלום|לשלם|חשבונית/, '💳'], [/קניות|סופר/, '🛒'], [/לימוד|שיעור|קורס|מבחן/, '📚'],
+  [/משפחה|אמא|אבא|סבתא|סבא/, '👨‍👩‍👦']
+];
+const emojiFor = title => (EMOJI.find(t => t[0].test(title)) || [null, '📌'])[1];
 const KEY = 'calendar.events';
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,'0');
@@ -222,7 +236,7 @@ function render(){
     const b = el('button','item');
     const bar = el('span','bar'); bar.style.background = e.color;
     const text = el('span');
-    text.append(el('b',null,e.title), el('small',null,(e.time || 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
+    text.append(el('b',null,emojiFor(e.title) + ' ' + e.title), el('small',null,(e.time || 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
     b.append(bar, text);
     b.onclick = () => open(e);
     return b;
@@ -540,7 +554,7 @@ function heard(said){
   view = new Date(ev.date+'T00:00'); view.setDate(1);
   persist(); render();
   if (ev.remind !== '' && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
-  toast(`נוסף: ${ev.title} · ${short(ev.date)}${ev.time ? ' ב-' + ev.time : ''} · לתיקון לוחצים כאן`, 6000);
+  toast(`נוסף: ${emojiFor(ev.title)} ${ev.title} · ${short(ev.date)}${ev.time ? ' ב-' + ev.time : ''} · לתיקון לוחצים כאן`, 6000);
   $('toast').onclick = () => { $('toast').hidden = true; open(ev); };
 }
 
