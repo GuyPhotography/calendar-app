@@ -143,8 +143,9 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
   </form>
 </dialog>
 
+<!-- focus goes to the sheet itself, so the phone keyboard opens only when a field is tapped -->
 <dialog id="sheet">
-  <form id="form" method="dialog">
+  <form id="form" method="dialog" tabindex="-1" autofocus style="outline:0">
     <label>מה קורה?<input name="title" required autocomplete="off" placeholder="למשל: רופא שיניים"></label>
     <div class="row">
       <label>תאריך<input name="date" type="date" required></label>
