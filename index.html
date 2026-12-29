@@ -99,6 +99,20 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
 #mic.on{background:var(--grad);animation:pulse 1s ease-in-out infinite}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));max-width:440px;margin:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;text-align:center;box-shadow:0 8px 30px #0006;animation:rise .25s ease}
 @keyframes pulse{50%{transform:scale(1.12);box-shadow:0 0 0 14px #0ea5e933}}
+/* small menu for one event */
+#menu{width:min(280px,82vw);margin:auto;padding:0;border:1px solid var(--line);border-radius:24px;box-shadow:0 20px 60px #0008}
+#menu[open]{animation:menuIn .28s cubic-bezier(.2,1.5,.4,1)}
+#menu[open].closing{animation:menuOut .16s ease-in forwards}
+#menu::backdrop{background:#0008;backdrop-filter:blur(3px);animation:fade .25s ease}
+#menu>div{padding:14px;display:flex;flex-direction:column;gap:10px}
+#menuTitle{display:block;text-align:center;padding:2px 0 4px}
+#menu button{padding:14px;border-radius:14px;background:var(--bg);font-size:17px;font-weight:600}
+#menu[open] button{animation:rise .3s ease .06s backwards}
+#menu[open] #menuDel{animation-delay:.12s}
+#menu #menuDel{background:#e5484d;color:#fff}
+@keyframes menuIn{from{opacity:0;transform:scale(.7)}}
+@keyframes menuOut{to{opacity:0;transform:scale(.85)}}
+@keyframes fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -130,6 +144,14 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
 <button id="add" hidden>+ אירוע חדש</button>
 <button id="mic" hidden aria-label="הוספה בדיבור">🎤</button>
 <div id="toast" role="status" hidden></div>
+
+<dialog id="menu">
+  <div>
+    <b id="menuTitle"></b>
+    <button type="button" id="menuEdit">✏️ לשנות</button>
+    <button type="button" id="menuDel">🗑️ למחוק</button>
+  </div>
+</dialog>
 
 <dialog id="sheet">
   <form id="form" method="dialog" tabindex="-1" autofocus style="outline:0">
@@ -241,7 +263,7 @@ function render(){
     const text = el('span');
     text.append(el('b',null,emojiFor(e.title) + ' ' + e.title), el('small',null,(e.time ? e.time + (e.till ? '–' + e.till : '') : 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
     b.append(bar, text);
-    b.onclick = () => open(e);
+    b.onclick = () => openMenu(e);
     return b;
   });
   $('list').replaceChildren(...(list.length ? list : [el('div','empty','אין כלום ביום הזה 🎉')]));
@@ -291,6 +313,28 @@ $('form').elements.title.addEventListener('input', () => {
   if (!pickedColor) $('form').elements.color.value = autoColor($('form').elements.title.value);
 });
 $('colors').addEventListener('change', () => pickedColor = true);
+
+let chosen = null;
+function openMenu(e){
+  chosen = e;
+  $('menuTitle').textContent = emojiFor(e.title) + ' ' + e.title;
+  $('menu').classList.remove('closing');
+  $('menu').showModal();
+}
+// lets the closing animation finish first
+function closeMenu(then){
+  $('menu').classList.add('closing');
+  setTimeout(() => { $('menu').close(); $('menu').classList.remove('closing'); then?.(); }, 160);
+}
+$('menu').onclick = e => { if (e.target === $('menu')) closeMenu(); }; // tap outside
+$('menuEdit').onclick = () => closeMenu(() => open(chosen));
+$('menuDel').onclick = () => closeMenu(() => {
+  const before = JSON.stringify(events);
+  events = events.filter(x => x.id !== chosen.id);
+  persist(); render();
+  toast(`נמחק: ${chosen.title} · לביטול לוחצים כאן`, 8000);
+  $('toast').onclick = () => { events = JSON.parse(before); persist(); render(); toast('בוטל'); };
+});
 
 $('add').onclick = () => open();
 $('cancel').onclick = () => $('sheet').close();
