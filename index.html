@@ -57,7 +57,47 @@ input,select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--in
 #lockMsg{color:#e5484d;min-height:22px}
 #logout,#fingerToggle{display:block;margin:20px auto 0;color:var(--muted);font-size:13px}
 #lock #finger{margin-top:10px;background:var(--card);color:var(--ink)}
+
+/* look */
+:root{--accent:#7c4dff;--hot:#ff4d8d;--grad:linear-gradient(135deg,#7c4dff,#ff4d8d 60%,#ff9f43)}
+body{font-family:Rubik,system-ui,sans-serif;min-height:100vh;
+  background:radial-gradient(420px 320px at 100% 0,#7c4dff38,transparent),radial-gradient(380px 320px at 0 35%,#ff4d8d2e,transparent),radial-gradient(420px 360px at 70% 100%,#ff9f4326,transparent),var(--bg);
+  background-attachment:fixed}
+h1{font-size:32px;font-weight:800;letter-spacing:-.5px;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font-weight:700}
+.cal,.item,.nav{box-shadow:0 8px 24px #5b3dbf1f;border:1px solid var(--line)}
+.cal{border-radius:26px}
+.day{font-weight:500}
+.day.sel,#add,#lock button:not(#finger),.actions .save{background:var(--grad);color:#fff}
+.day.now:not(.sel){box-shadow:inset 0 0 0 2px var(--accent)}
+#add{font-size:17px;box-shadow:0 10px 30px #ff4d8d66}
+.item{border-radius:20px}
+
+/* motion */
+button{transition:transform .18s cubic-bezier(.34,1.8,.64,1),filter .18s}
+button:active{transform:scale(.9);filter:brightness(1.12)}
+#add:active{transform:translateX(-50%) scale(.9)}
+input,select{transition:border-color .2s,box-shadow .2s}
+input:focus,select:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 4px #7c4dff33}
+.colors input:active,#keep:active{transform:scale(.8)}
+.day.sel{animation:pop .4s cubic-bezier(.34,1.8,.64,1)}
+.item,.empty{animation:rise .35s ease both}
+.item:nth-child(2){animation-delay:.05s}.item:nth-child(3){animation-delay:.1s}.item:nth-child(n+4){animation-delay:.15s}
+#grid.from-right{animation:fromRight .3s ease}
+#grid.from-left{animation:fromLeft .3s ease}
+dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
+#lock{animation:rise .5s ease}
+.ripple{position:fixed;width:20px;height:20px;margin:-10px;border-radius:50%;background:var(--hot);pointer-events:none;z-index:9;animation:ripple .5s ease-out forwards}
+@keyframes pop{from{transform:scale(.6)}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes fromRight{from{opacity:0;transform:translateX(30px)}}
+@keyframes fromLeft{from{opacity:0;transform:translateX(-30px)}}
+@keyframes sheet{from{transform:translateY(100%)}}
+@keyframes ripple{from{opacity:.5}to{opacity:0;transform:scale(5)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
 </head>
 <body>
 <form id="lock" hidden>
@@ -67,6 +107,7 @@ input,select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--in
   <button>כניסה</button>
   <button type="button" id="finger" hidden>כניסה עם טביעת אצבע</button>
   <p id="lockMsg" role="alert"></p>
+  <button type="button" id="install" hidden>התקנה כאפליקציה במסך מלא</button>
 </form>
 <main hidden>
   <header>
@@ -214,8 +255,25 @@ $('del').onclick = () => {
   events = events.filter(e => e.id !== editing.id);
   persist(); render(); $('sheet').close();
 };
-$('prev').onclick = () => { view.setMonth(view.getMonth()-1); render(); };
-$('next').onclick = () => { view.setMonth(view.getMonth()+1); render(); };
+function slide(step){
+  view.setMonth(view.getMonth()+step); render();
+  const g = $('grid');
+  g.classList.remove('from-right','from-left');
+  void g.offsetWidth; // restart the animation
+  g.classList.add(step > 0 ? 'from-left' : 'from-right');
+}
+$('prev').onclick = () => slide(-1);
+$('next').onclick = () => slide(1);
+
+// a small splash wherever a button is pressed
+addEventListener('pointerdown', e => {
+  const hit = e.target.closest('button, input[type=radio], input[type=checkbox]');
+  if (!hit) return;
+  const r = el('span','ripple');
+  r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px';
+  (hit.closest('dialog') || document.body).append(r);
+  r.onanimationend = () => r.remove();
+});
 $('today').onclick = () => { selected = iso(new Date()); view = new Date(); view.setDate(1); render(); };
 
 // .ics file: the phone's own calendar then rings even when this app is closed
@@ -347,6 +405,12 @@ unlocked(remembered);
 if (localStorage.getItem(FINGER)) fingerLogin();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+
+// Installing (not just a shortcut) is what removes the browser's bars
+let installPrompt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('install').hidden = false; });
+addEventListener('appinstalled', () => { $('install').hidden = true; });
+$('install').onclick = async () => { await installPrompt?.prompt(); installPrompt = null; $('install').hidden = true; };
 render();
 </script>
 </body>

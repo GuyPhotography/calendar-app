@@ -4,7 +4,7 @@
   "lang": "he",
   "dir": "rtl",
   "start_url": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "background_color": "#f6f5f2",
   "theme_color": "#5b5bd6",
   "icons": [
