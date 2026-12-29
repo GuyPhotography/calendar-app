@@ -171,7 +171,7 @@ main{padding-bottom:180px}
 .task.done span{color:var(--muted);text-decoration:line-through}
 .check{width:28px;height:28px;flex:none;border-radius:50%;border:2px solid var(--accent);display:grid;place-items:center;color:#fff;padding:0}
 .task.done .check{background:var(--grad);border-color:transparent}
-.task.fresh .check{animation:pop .45s cubic-bezier(.34,2,.64,1)}
+.task.fresh .check{animation:pop .3s ease-out}
 .x{color:var(--muted);font-size:22px;padding:0 6px}
 .task{cursor:pointer}
 .task span b{display:block;font-weight:500}
@@ -690,33 +690,46 @@ function renderTasks(){
   $('tasks').replaceChildren(...(rows.length ? rows : [el('div','empty','אין כאן כלום')]));
   fresh = null;
 }
-setInterval(() => { if (purgeDone()) renderTasks(); }, 60000);// ticking a task: it hops to its new section and lands with a bounce, the rest slide to make room
+setInterval(() => { if (purgeDone()) renderTasks(); }, 60000);// ticking a task: it slides to its new section with a motion blur, then the heading appears
 function toggleTask(t){
-  const rows = () => [...$('tasks').querySelectorAll('.task')];
-  const was = new Map(rows().map(r => [r.dataset.id, r.getBoundingClientRect().top]));
+  const parts = () => [...$('tasks').querySelectorAll('.task, h2')];
+  const name = n => n.dataset.id || n.textContent;
+  const was = new Map(parts().map(n => [name(n), n.getBoundingClientRect().top]));
   t.done = !t.done;
   t.doneAt = t.done ? Date.now() : 0;
   fresh = t.id;
   saveTasks();
   if (!$('tasks').animate || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
-  for (const row of rows()){
-    row.style.animation = 'none'; // no fade-in: the rows move instead
-    const d = (was.get(row.dataset.id) ?? row.getBoundingClientRect().top) - row.getBoundingClientRect().top;
-    if (row.dataset.id !== t.id){
-      if (d) row.animate([{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 450, easing: 'cubic-bezier(.3,.8,.3,1)'});
+  const glide = 'cubic-bezier(.45,0,.2,1)';
+  for (const node of parts()){
+    node.style.animation = 'none'; // no fade-in: things move instead
+    const top = node.getBoundingClientRect().top;
+    if (!was.has(name(node))){
+      node.animate([{opacity: 0, transform: 'translateY(8px)', filter: 'blur(5px)'}, {opacity: 1, transform: 'none', filter: 'blur(0)'}], {duration: 320, delay: 360, easing: 'ease-out', fill: 'backwards'});
       continue;
     }
-    const way = d < 0 ? 1 : -1; // 1 going down, -1 going back up
-    row.style.position = 'relative'; row.style.zIndex = 5;
-    row.animate([
-      {transform: `translateY(${d}px) scale(1)`},
-      {transform: `translateY(${d - way * 18}px) scale(1.06)`, offset: .18},
-      {transform: `translateY(${way * 16}px) scale(1.03,.92)`, offset: .62},
-      {transform: `translateY(${way * -9}px) scale(.99,1.03)`, offset: .78},
-      {transform: `translateY(${way * 4}px) scale(1.01,.98)`, offset: .9},
-      {transform: 'none'}
-    ], {duration: 750, easing: 'ease-in-out'});
-    setTimeout(() => row.style.zIndex = '', 750);
+    const d = was.get(name(node)) - top;
+    if (node.dataset.id !== t.id){
+      if (d) node.animate([{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 520, easing: glide});
+      continue;
+    }
+    node.style.position = 'relative'; node.style.zIndex = 5;
+    node.animate([
+      {transform: `translateY(${d}px)`, filter: 'blur(0)'},
+      {transform: `translateY(${d / 2}px) scale(.985,1.07)`, filter: 'blur(2.5px)', offset: .5},
+      {transform: 'none', filter: 'blur(0)'}
+    ], {duration: 520, easing: glide});
+    // a faint copy lags behind: the trail of the motion blur
+    const r = node.getBoundingClientRect(), trail = node.cloneNode(true);
+    trail.classList.add('ghost'); trail.removeAttribute('data-id');
+    Object.assign(trail.style, {left: r.left + 'px', top: top + 'px', width: r.width + 'px', height: r.height + 'px', zIndex: 4});
+    document.body.append(trail);
+    trail.animate([
+      {transform: `translateY(${d}px)`, opacity: .35, filter: 'blur(2px)'},
+      {transform: `translateY(${d / 2}px)`, opacity: .25, filter: 'blur(7px)', offset: .5},
+      {transform: 'none', opacity: 0, filter: 'blur(4px)'}
+    ], {duration: 520, delay: 60, easing: glide, fill: 'both'});
+    setTimeout(() => { trail.remove(); node.style.zIndex = ''; }, 640);
   }
 }
 function taskRow(t){
