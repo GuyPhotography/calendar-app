@@ -206,6 +206,7 @@ main:not(.current) #today{background:var(--grad);color:#fff;box-shadow:0 0 18px 
 .sizes button.on .hg{color:#fff}
 #todos{padding-bottom:240px}
 body.todo #toast{bottom:calc(206px + env(safe-area-inset-bottom))}
+#sheet.for-task label:has([name=time],[name=till],[name=end],[name=remind]),#sheet.for-task .row:has([name=till]),#sheet.for-task .colors{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -405,6 +406,8 @@ function openSheet(e){
   f.title.value = e?.title || '';
   f.date.value = isTask(e) ? e.date : e?.date || selected;
   f.date.required = !isTask(e);
+  $('sheet').classList.toggle('for-task', isTask(e));
+  f.title.parentElement.firstChild.textContent = isTask(e) ? 'מה צריך לעשות?' : 'מה קורה?';
   $('sheetSizes').hidden = !isTask(e);
   sheetSize = e?.size || '';
   sizePicker($('sheetSizes'), () => sheetSize, k => sheetSize = k);
@@ -512,7 +515,7 @@ function read(){
 $('form').onsubmit = () => {
   const ev = read();
   if (!ev.title) return;
-  if (isTask(editing)){ delete editing.notified; Object.assign(editing, ev, {size: sheetSize}); return saveTasks(); }
+  if (isTask(editing)){ delete editing.notified; if (!ev.date) ev.time = ev.till = ev.end = ''; Object.assign(editing, ev, {size: sheetSize}); return saveTasks(); }
   events = events.filter(e => e.id !== ev.id).concat(ev);
   selected = ev.date;
   view = new Date(ev.date+'T00:00'); view.setDate(1);
@@ -686,9 +689,6 @@ function taskRow(t){
   box.style.setProperty('--c', t.color);
   box.onclick = ev => openMenu(t, ev);
   check.onclick = ev => { ev.stopPropagation(); t.done = !t.done; fresh = t.id; saveTasks(); };
-  const x = el('button','x','×');
-  x.setAttribute('aria-label','מחיקה');
-  x.onclick = ev => { ev.stopPropagation(); removeTask(t); };
   const text = el('span');
   text.append(el('b', null, emojiFor(t.title) + ' ' + t.title));
   if (t.date) text.append(el('small', null, taskWhen(t)));
@@ -696,7 +696,7 @@ function taskRow(t){
   size.append(hourglass(t.size));
   size.setAttribute('aria-label', 'משך: ' + (SIZES[t.size] || 'לא נבחר'));
   size.onclick = ev => { ev.stopPropagation(); t.size = String((+t.size || 0) % 3 + 1); saveTasks(); };
-  box.append(check, text, size, x);
+  box.append(check, text, size);
   return box;
 }
 function setFilter(f){
@@ -723,6 +723,7 @@ function showTab(todo){
   $('todos').hidden = !todo;
   $('tabCal').classList.toggle('on', !todo);
   $('tabTodo').classList.toggle('on', todo);
+  sessionStorage.setItem('calendar.tab', todo ? 'todo' : '');
   if (todo) listening?.stop();
   toast('', 0);
 }
@@ -766,6 +767,8 @@ function unlocked(yes){
   $('tabs').hidden = !yes;
   if (!yes){ $('todos').hidden = true; document.body.classList.remove('todo'); }
   if (yes) checkReminders();
+  // after the whole script has run, so everything showTab needs exists
+  if (yes) setTimeout(() => { if (sessionStorage.getItem('calendar.tab') === 'todo' && $('lock').hidden) showTab(true); });
 }
 
 $('lock').onsubmit = async ev => {
