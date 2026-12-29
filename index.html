@@ -118,8 +118,9 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
   <header>
     <h1 id="title"></h1>
     <button class="nav" id="today">היום</button>
-    <button class="nav" id="prev" aria-label="החודש הקודם">›</button>
-    <button class="nav" id="next" aria-label="החודש הבא">‹</button>
+    <!-- dir="ltr" stops right-to-left text from mirroring the arrows -->
+    <button class="nav" id="prev" dir="ltr" aria-label="החודש הקודם">›</button>
+    <button class="nav" id="next" dir="ltr" aria-label="החודש הבא">‹</button>
   </header>
   <div class="cal"><div class="grid" id="grid"></div></div>
   <h2 id="dayTitle"></h2>
@@ -290,6 +291,20 @@ function slide(step){
 $('prev').onclick = () => slide(-1);
 $('next').onclick = () => slide(1);
 
+// swipe: finger moves right -> next month (it comes in from the left, like the arrows)
+let swipeFrom = null;
+const page = document.querySelector('main');
+page.style.touchAction = 'pan-y';
+page.style.minHeight = '100vh';
+page.addEventListener('pointerdown', e => swipeFrom = {x: e.clientX, y: e.clientY});
+page.addEventListener('pointercancel', () => swipeFrom = null);
+page.addEventListener('pointerup', e => {
+  if (!swipeFrom) return;
+  const dx = e.clientX - swipeFrom.x, dy = e.clientY - swipeFrom.y;
+  swipeFrom = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) slide(dx > 0 ? 1 : -1);
+});
+
 // a small splash wherever a button is pressed
 addEventListener('pointerdown', e => {
   const hit = e.target.closest('button, input[type=radio], input[type=checkbox]');
@@ -422,7 +437,7 @@ addEventListener('click', () => {
 // ---- Voice ----
 let toastTimer;
 function toast(text, ms = 4000){
-  $('toast').textContent = text; $('toast').hidden = !text;
+  $('toast').textContent = text; $('toast').hidden = !text; $('toast').onclick = null;
   clearTimeout(toastTimer);
   if (ms) toastTimer = setTimeout(() => $('toast').hidden = true, ms);
 }
@@ -468,27 +483,35 @@ function parseSpeech(said, now = new Date()){
 
   let time = '';
   m = take('(?:בשעה |ב-?|ב )' + HOUR + '( וחצי| ורבע)?');
+  // part of the day: "בצהריים", "אחר הצהריים", "אחה״צ", "בערב"...
+  const part = (take('בבוקר|לפנות בוקר|(?:אחר |אחרי |ב)?ה?צהרי?י?ם|אחה["״]?צ|בערב|בלילה') || [''])[0];
   if (m){
     let [h, min] = /\d/.test(m[1]) ? m[1].split(':').map(Number) : [HOURS[m[1]], 0];
     if (m[2]) min = m[2].includes('חצי') ? 30 : 15;
-    const part = take('בבוקר|בצהריים|אחר הצהריים|אחרי הצהריים|בערב|בלילה');
-    if (part && /אח|בערב|בלילה/.test(part[0]) && h < 12) h += 12;
+    if (/צהר|אחה/.test(part)){ if (h < 11) h += 12; }
+    else if (part === 'בערב'){ if (h < 12) h += 12; }
+    else if (part === 'בלילה'){ if (h === 12) h = 0; else if (h >= 6 && h < 12) h += 12; }
+    else if (!part && h >= 1 && h <= 6 && !/^0/.test(m[1])) h += 12; // "at 5" means the afternoon
     if (h < 24) time = pad(h) + ':' + pad(min || 0);
-  }
+  } else if (/צהר/.test(part)) time = '12:00';
 
   const title = t.replace(/(?<= )(?:יש לי|תוסיף(?: לי)?|תקבע(?: לי)?|תרשום(?: לי)?|נגיד|בבקשה)(?= )/g, '')
     .replace(/\s+/g, ' ').trim();
   return {title: title || said.trim(), date: iso(date), end, time, remind};
 }
 
-// Fills the form; nothing is saved until "save" is pressed
-function fill(ev){
-  open();
-  const f = $('form').elements;
-  f.title.value = ev.title; f.color.value = autoColor(ev.title); f.end.value = ev.end; f.date.value = ev.date; f.time.value = ev.time; f.remind.value = ev.remind;
+// A recording is saved right away; tapping the message opens it for fixes
+function heard(said){
+  const ev = {id: String(Date.now()), ...parseSpeech(said)};
+  ev.color = autoColor(ev.title);
+  events.push(ev);
+  selected = ev.date;
+  view = new Date(ev.date+'T00:00'); view.setDate(1);
+  persist(); render();
+  if (ev.remind !== '' && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+  toast(`נוסף: ${ev.title} · ${short(ev.date)}${ev.time ? ' ב-' + ev.time : ''} · לתיקון לוחצים כאן`, 6000);
+  $('toast').onclick = () => { $('toast').hidden = true; open(ev); };
 }
-
-const heard = said => { toast('', 0); fill(parseSpeech(said)); };
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let listening = null;
