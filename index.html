@@ -137,6 +137,10 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 /* undo is just a back arrow */
 #toast.undo{left:0;right:0;width:56px;height:56px;padding:0;border-radius:50%;display:grid;place-items:center;border-color:var(--accent)}
 #toast.undo[hidden]{display:none}
+#toast.undo{cursor:pointer;transition:transform .12s ease}
+#toast.undo:active{transform:scale(.8)}
+#toast.undo.leaving{animation:leave .26s ease-in forwards;pointer-events:none}
+@keyframes leave{35%{transform:scale(.76)}to{transform:scale(0);opacity:0}}
 #toast.undo svg{width:25px;height:25px}
 /* delete animation */
 .ghost,.bin,.bit{position:fixed;will-change:transform,filter;margin:0;pointer-events:none;z-index:50}
@@ -346,7 +350,15 @@ function toastUndo(before){
   $('toast').classList.add('undo');
   $('toast').setAttribute('aria-label', 'ביטול');
   $('toast').innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-  $('toast').onclick = () => { events = JSON.parse(before); persist(); render(); toast('', 0); };
+  $('toast').onclick = () => { events = JSON.parse(before); persist(); render(); leaveToast(); };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(leaveToast, 2740);
+}
+// shrinks away, as if pressed
+function leaveToast(){
+  clearTimeout(toastTimer);
+  $('toast').classList.add('leaving');
+  toastTimer = setTimeout(() => $('toast').hidden = true, 260);
 }
 
 // the card stretches, streaks into a trash can, and leaves a ripple of light trails
@@ -720,7 +732,7 @@ showGoogle();
 // ---- Voice ----
 let toastTimer;
 function toast(text, ms = 4000){
-  $('toast').textContent = text; $('toast').hidden = !text; $('toast').onclick = null; $('toast').classList.remove('undo'); $('toast').removeAttribute('aria-label');
+  $('toast').textContent = text; $('toast').hidden = !text; $('toast').onclick = null; $('toast').classList.remove('undo', 'leaving'); $('toast').removeAttribute('aria-label');
   clearTimeout(toastTimer);
   if (ms) toastTimer = setTimeout(() => $('toast').hidden = true, ms);
 }
