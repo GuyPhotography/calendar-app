@@ -148,6 +148,34 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 .bin svg{width:26px;height:26px}
 .bit{width:18px;height:4px;border-radius:4px}
 .ring{position:fixed;width:52px;height:52px;border-radius:50%;border:3px solid;pointer-events:none;z-index:49}
+/* two tabs: calendar and tasks */
+main{padding-bottom:180px}
+#add,#mic{bottom:calc(86px + env(safe-area-inset-bottom))}
+#toast{bottom:calc(160px + env(safe-area-inset-bottom))}
+#tabs{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:10px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+#tabs button{flex:1;max-width:200px;padding:11px;border-radius:22px;color:var(--muted);font-weight:600}
+#tabs button.on{background:var(--grad);color:#fff}
+#todos{max-width:480px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px 180px;animation:rise .3s ease}
+#todos h1{margin-bottom:14px;width:max-content}
+.progress,.task{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 8px 24px #1d4ed81f}
+.progress{padding:14px 16px;margin-bottom:12px}
+.progress div:first-child{display:flex;justify-content:space-between;margin-bottom:8px;font-weight:600}
+.progress small{color:var(--muted);font-weight:400}
+.track{height:8px;border-radius:8px;background:var(--bg);overflow:hidden}
+.track i{display:block;height:100%;width:0;background:var(--grad);border-radius:8px;transition:width .5s cubic-bezier(.3,1.4,.4,1)}
+.filters{display:flex;gap:8px;margin-bottom:12px}
+.filters button{flex:1;padding:9px;border-radius:20px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:14px}
+.filters button.on{background:var(--grad);color:#fff;border-color:transparent}
+.task{display:flex;align-items:center;gap:12px;padding:10px 12px;margin-bottom:8px;animation:rise .35s ease both}
+.task span{flex:1;overflow-wrap:anywhere;font-weight:500}
+.task.done span{color:var(--muted);text-decoration:line-through}
+.check{width:28px;height:28px;flex:none;border-radius:50%;border:2px solid var(--accent);display:grid;place-items:center;color:#fff;padding:0}
+.task.done .check{background:var(--grad);border-color:transparent}
+.task.fresh .check{animation:pop .45s cubic-bezier(.34,2,.64,1)}
+.x{color:var(--muted);font-size:22px;padding:0 6px}
+#newTask{position:fixed;left:16px;right:16px;bottom:calc(86px + env(safe-area-inset-bottom));max-width:448px;margin:auto;display:flex;gap:8px}
+#newTask input{flex:1;min-width:0;margin:0;background:var(--card);border-radius:28px;padding:13px 18px;box-shadow:0 8px 24px #0004}
+#newTask button{width:52px;height:52px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:28px;box-shadow:0 10px 30px #0ea5e966}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -176,6 +204,27 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
   <div id="list"></div>
   <button id="fingerToggle" hidden></button>
 </main>
+<div id="todos" hidden>
+  <h1>משימות</h1>
+  <div class="progress">
+    <div><span id="left"></span><small id="count"></small></div>
+    <div class="track"><i id="track"></i></div>
+  </div>
+  <div class="filters">
+    <button type="button" data-f="all" class="on">הכול</button>
+    <button type="button" data-f="open">לביצוע</button>
+    <button type="button" data-f="done">בוצעו</button>
+  </div>
+  <div id="tasks"></div>
+  <form id="newTask">
+    <input id="taskText" placeholder="משימה חדשה…" autocomplete="off" enterkeyhint="done">
+    <button aria-label="הוספה">+</button>
+  </form>
+</div>
+<div id="tabs" hidden>
+  <button type="button" id="tabCal" class="on">📅 יומן</button>
+  <button type="button" id="tabTodo">✅ משימות</button>
+</div>
 <button id="add" hidden>+ אירוע חדש</button>
 <button id="mic" hidden aria-label="הוספה בדיבור">🎤</button>
 <div id="toast" role="status" hidden></div>
@@ -344,13 +393,13 @@ function closeSheet(then){
   setTimeout(() => { $('sheet').close(); $('sheet').classList.remove('closing'); then?.(); }, 160);
 }
 
-function toastUndo(before){
+function toastUndo(before, restore){
   toast('', 3000);
   $('toast').hidden = false;
   $('toast').classList.add('undo');
   $('toast').setAttribute('aria-label', 'ביטול');
   $('toast').innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-  $('toast').onclick = () => { events = JSON.parse(before); persist(); render(); leaveToast(); };
+  $('toast').onclick = () => { if (restore) restore(); else { events = JSON.parse(before); persist(); render(); } leaveToast(); };
   clearTimeout(toastTimer);
   toastTimer = setTimeout(leaveToast, 2740);
 }
@@ -363,7 +412,7 @@ function leaveToast(){
 
 // the card stretches, streaks into a trash can, and leaves a ripple of light trails
 function poof(id, color){
-  const card = document.querySelector(`.item[data-id="${id}"]`);
+  const card = document.querySelector(`[data-id="${id}"]`);
   if (!card || !card.animate || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   const r = card.getBoundingClientRect(), x = r.left + r.width/2, y = r.top + r.height/2;
   const fly = (node, frames, options) => { document.body.append(node); node.animate(frames, {fill: 'both', ...options}); setTimeout(() => node.remove(), options.duration + (options.delay || 0) + 50); };
@@ -505,9 +554,76 @@ addEventListener('pointerdown', e => {
 });
 $('today').onclick = () => { selected = iso(new Date()); view = new Date(); view.setDate(1); render(); };
 
+// tasks tab
+const TASKS = 'calendar.todos';
+let tasks = [];
+try { tasks = JSON.parse(localStorage.getItem(TASKS)) || []; } catch {}
+let filter = 'all', fresh = null;
+
+function saveTasks(){
+  try { localStorage.setItem(TASKS, JSON.stringify(tasks)); }
+  catch { alert('לא הצלחתי לשמור בדפדפן הזה'); }
+  renderTasks();
+}
+function renderTasks(){
+  const done = tasks.filter(t => t.done).length, left = tasks.length - done;
+  $('left').textContent = !tasks.length ? 'אין משימות עדיין' : left === 1 ? 'משימה אחת נשארה' : left ? `${left} משימות נשארו` : 'הכול בוצע 🎉';
+  $('count').textContent = tasks.length ? `${done} מתוך ${tasks.length}` : '';
+  $('track').style.width = (tasks.length ? done / tasks.length * 100 : 0) + '%';
+  const shown = tasks.filter(t => filter === 'all' || t.done === (filter === 'done'));
+  $('tasks').replaceChildren(...(shown.length ? shown.map(taskRow) : [el('div','empty','אין כאן כלום')]));
+  fresh = null;
+}
+function taskRow(t){
+  const box = el('div', 'task' + (t.done ? ' done' : '') + (t.id === fresh ? ' fresh' : ''));
+  box.dataset.id = t.id;
+  const check = el('button','check', t.done ? '✓' : '');
+  check.setAttribute('aria-label', t.done ? 'להחזיר לביצוע' : 'לסמן כבוצע');
+  check.onclick = () => { t.done = !t.done; fresh = t.id; saveTasks(); };
+  const x = el('button','x','×');
+  x.setAttribute('aria-label','מחיקה');
+  x.onclick = () => {
+    const before = JSON.stringify(tasks);
+    poof(t.id, '#0ea5e9');
+    tasks = tasks.filter(o => o.id !== t.id);
+    saveTasks();
+    toastUndo(before, () => { tasks = JSON.parse(before); saveTasks(); });
+  };
+  box.append(check, el('span', null, t.text), x);
+  return box;
+}
+function setFilter(f){
+  filter = f;
+  document.querySelectorAll('.filters button').forEach(b => b.classList.toggle('on', b.dataset.f === f));
+  renderTasks();
+}
+document.querySelectorAll('.filters button').forEach(b => b.onclick = () => setFilter(b.dataset.f));
+$('newTask').onsubmit = e => {
+  e.preventDefault();
+  const text = $('taskText').value.trim();
+  if (!text) return;
+  tasks.unshift({id: 't' + Date.now(), text, done: false});
+  $('taskText').value = '';
+  if (filter === 'done') filter = 'all';
+  localStorage.setItem(TASKS, JSON.stringify(tasks));
+  setFilter(filter);
+};
+function showTab(todo){
+  document.querySelector('main').hidden = todo;
+  $('add').hidden = todo;
+  $('mic').hidden = todo;
+  $('todos').hidden = !todo;
+  $('tabCal').classList.toggle('on', !todo);
+  $('tabTodo').classList.toggle('on', todo);
+  if (todo) listening?.stop();
+  toast('', 0);
+}
+$('tabCal').onclick = () => showTab(false);
+$('tabTodo').onclick = () => showTab(true);
+renderTasks();
 // In-app reminders: they fire only while the app is open (a closed app needs a push server)
 async function checkReminders(){
-  if (document.querySelector('main').hidden || !('Notification' in window)|| Notification.permission !== 'granted') return;
+  if (!$('lock').hidden || !('Notification' in window)|| Notification.permission !== 'granted') return;
   const now = Date.now();
   for (const e of events){
     if (e.remind === '' || e.notified) continue;
@@ -539,6 +655,8 @@ function unlocked(yes){
   document.querySelector('main').hidden = !yes;
   $('add').hidden = !yes;
   $('mic').hidden = !yes;
+  $('tabs').hidden = !yes;
+  if (!yes) $('todos').hidden = true;
   if (yes) checkReminders();
 }
 
