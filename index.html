@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>קלנדר</title>
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1c1d21;--muted:#85868d;--line:#e8e6e1;--accent:#5b5bd6}
+@media (prefers-color-scheme:dark){:root{--bg:#121316;--card:#1c1e23;--ink:#f1f1f3;--muted:#8e9098;--line:#2c2f36;--accent:#8b8bf0}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,"Segoe UI",Arial,sans-serif}
+main{max-width:480px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px 110px}
+header{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+h1{font-size:26px;margin:0;flex:1}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.nav{min-width:40px;height:40px;border-radius:20px;background:var(--card);padding:0 12px;font-size:18px}
+#today{font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.dow{color:var(--muted);font-size:12px;padding:4px 0}
+.cal{background:var(--card);border-radius:20px;padding:10px}
+.day{aspect-ratio:1;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.day.out{color:var(--muted);opacity:.45}
+.day.now{color:var(--accent);font-weight:700}
+.day.sel{background:var(--accent);color:#fff;opacity:1}
+.dots{display:flex;gap:2px;height:5px}
+.dots i{width:5px;height:5px;border-radius:50%}
+h2{font-size:17px;margin:22px 4px 10px}
+.item{display:flex;width:100%;text-align:right;gap:12px;align-items:center;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:8px}
+.bar{width:5px;align-self:stretch;border-radius:3px}
+.item b{display:block}
+.item small{color:var(--muted)}
+.empty{color:var(--muted);text-align:center;padding:24px 0}
+#add{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom));background:var(--accent);color:#fff;border-radius:30px;padding:15px 30px;font-weight:700;box-shadow:0 8px 24px #0004}
+dialog{border:0;border-radius:24px 24px 0 0;background:var(--card);color:var(--ink);width:100%;max-width:480px;margin:auto auto 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+dialog::backdrop{background:#0007}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:10px}
+input,select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px}
+.row{display:flex;gap:10px}.row label{flex:1}
+.colors{display:flex;gap:14px;margin:4px 0 16px}
+.colors input{appearance:none;width:30px;height:30px;border-radius:50%;margin:0;padding:0;border:0;background:var(--c)}
+.colors input:checked{outline:3px solid var(--ink);outline-offset:2px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions button{padding:12px 16px;border-radius:14px;background:var(--bg)}
+.actions .save{background:var(--accent);color:#fff;font-weight:700;flex:1}
+.danger{color:#e5484d}
+[hidden]{display:none!important}
+#lock{max-width:340px;margin:0 auto;padding:25vh 24px 0;text-align:center}
+#lock .keep{display:flex;gap:8px;align-items:center;justify-content:center;margin:12px 0}
+#lock .keep input{width:auto;margin:0}
+#lock button{width:100%;background:var(--accent);color:#fff;font-weight:700;border-radius:14px;padding:13px}
+#lockMsg{color:#e5484d;min-height:22px}
+#logout{display:block;margin:28px auto 0;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<form id="lock" hidden>
+  <h1>קלנדר</h1>
+  <label>סיסמה<input id="pw" type="password" required autocomplete="current-password"></label>
+  <label class="keep"><input id="keep" type="checkbox" checked> זכור אותי במכשיר הזה</label>
+  <button>כניסה</button>
+  <p id="lockMsg" role="alert"></p>
+</form>
+<main hidden>
+  <header>
+    <h1 id="title"></h1>
+    <button class="nav" id="today">היום</button>
+    <button class="nav" id="prev" aria-label="החודש הקודם">›</button>
+    <button class="nav" id="next" aria-label="החודש הבא">‹</button>
+  </header>
+  <div class="cal"><div class="grid" id="grid"></div></div>
+  <h2 id="dayTitle"></h2>
+  <div id="list"></div>
+  <button id="logout">התנתקות</button>
+</main>
+<button id="add" hidden>+ אירוע חדש</button>
+
+<dialog id="sheet">
+  <form id="form" method="dialog">
+    <label>מה קורה?<input name="title" required autocomplete="off" placeholder="למשל: רופא שיניים"></label>
+    <div class="row">
+      <label>תאריך<input name="date" type="date" required></label>
+      <label>שעה<input name="time" type="time"></label>
+    </div>
+    <label>תזכורת
+      <select name="remind">
+        <option value="">בלי</option>
+        <option value="0">בזמן האירוע</option>
+        <option value="10">10 דקות לפני</option>
+        <option value="60">שעה לפני</option>
+        <option value="1440">יום לפני</option>
+      </select>
+    </label>
+    <div class="colors" id="colors"></div>
+    <div class="actions">
+      <button class="save" value="save">שמור</button>
+      <button type="button" id="ics" title="קובץ שמוסיף את האירוע ליומן של הפלאפון">ליומן הפלאפון</button>
+      <button type="button" id="del" class="danger">מחק</button>
+      <button type="button" id="cancel">ביטול</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const COLORS = ['#5b5bd6','#e5484d','#f5a524','#30a46c','#0091ff'];
+const KEY = 'calendar.events';
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+
+let events = [];
+try { events = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+let selected = iso(new Date());
+let view = new Date(); view.setDate(1);
+let editing = null;
+
+function persist(){
+  try { localStorage.setItem(KEY, JSON.stringify(events)); }
+  catch { alert('לא הצלחתי לשמור בדפדפן הזה'); }
+}
+
+function el(tag, cls, text){
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+const onDay = d => events.filter(e => e.date === d).sort((a,b) => a.time.localeCompare(b.time));
+
+function render(){
+  $('title').textContent = view.toLocaleDateString('he-IL',{month:'long',year:'numeric'});
+  const grid = $('grid');
+  grid.replaceChildren(...['א','ב','ג','ד','ה','ו','ש'].map(d => el('div','dow',d)));
+  const start = new Date(view); start.setDate(1 - view.getDay());
+  const today = iso(new Date());
+  for (let i = 0; i < 42; i++){
+    const d = new Date(start); d.setDate(start.getDate()+i);
+    const key = iso(d);
+    const b = el('button','day');
+    if (d.getMonth() !== view.getMonth()) b.classList.add('out');
+    if (key === today) b.classList.add('now');
+    if (key === selected) b.classList.add('sel');
+    const dots = el('span','dots');
+    onDay(key).slice(0,3).forEach(e => {
+      const i = el('i'); i.style.background = key === selected ? '#fff' : e.color; dots.append(i);
+    });
+    b.append(el('span',null,d.getDate()), dots);
+    b.onclick = () => { selected = key; view = new Date(d.getFullYear(), d.getMonth(), 1); render(); };
+    grid.append(b);
+  }
+  $('dayTitle').textContent = new Date(selected+'T00:00').toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'long'});
+  const list = onDay(selected).map(e => {
+    const b = el('button','item');
+    const bar = el('span','bar'); bar.style.background = e.color;
+    const text = el('span');
+    text.append(el('b',null,e.title), el('small',null,(e.time || 'כל היום') + (e.remind !== '' ? ' · עם תזכורת' : '')));
+    b.append(bar, text);
+    b.onclick = () => open(e);
+    return b;
+  });
+  $('list').replaceChildren(...(list.length ? list : [el('div','empty','אין כלום ביום הזה 🎉')]));
+}
+
+COLORS.forEach(c => {
+  const r = el('input'); r.type = 'radio'; r.name = 'color'; r.value = c;
+  r.style.setProperty('--c', c); r.setAttribute('aria-label','צבע');
+  $('colors').append(r);
+});
+
+function open(e){
+  editing = e || null;
+  const f = $('form').elements;
+  f.title.value = e?.title || '';
+  f.date.value = e?.date || selected;
+  f.time.value = e?.time || '';
+  f.remind.value = e?.remind ?? '';
+  f.color.value = e?.color || COLORS[0];
+  $('del').hidden = !e;
+  $('sheet').showModal();
+}
+
+function read(){
+  const f = $('form').elements;
+  return {
+    id: editing?.id || String(Date.now()),
+    title: f.title.value.trim(), date: f.date.value, time: f.time.value,
+    remind: f.remind.value, color: f.color.value
+  };
+}
+
+$('form').onsubmit = () => {
+  const ev = read();
+  if (!ev.title) return;
+  events = events.filter(e => e.id !== ev.id).concat(ev);
+  selected = ev.date;
+  view = new Date(ev.date+'T00:00'); view.setDate(1);
+  persist(); render();
+  if (ev.remind !== '' && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+};
+
+$('add').onclick = () => open();
+$('cancel').onclick = () => $('sheet').close();
+$('del').onclick = () => {
+  if (!confirm('למחוק את האירוע?')) return;
+  events = events.filter(e => e.id !== editing.id);
+  persist(); render(); $('sheet').close();
+};
+$('prev').onclick = () => { view.setMonth(view.getMonth()-1); render(); };
+$('next').onclick = () => { view.setMonth(view.getMonth()+1); render(); };
+$('today').onclick = () => { selected = iso(new Date()); view = new Date(); view.setDate(1); render(); };
+
+// .ics file: the phone's own calendar then rings even when this app is closed
+$('ics').onclick = () => {
+  if (!$('form').reportValidity()) return;
+  const e = read();
+  const day = e.date.replaceAll('-','');
+  const text = e.title.replace(/([\\;,])/g,'\\$1');
+  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//calendar//HE','BEGIN:VEVENT',
+    `UID:${e.id}@calendar`,
+    'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d{3}/g,''),
+    e.time ? `DTSTART:${day}T${e.time.replace(':','')}00` : `DTSTART;VALUE=DATE:${day}`,
+    `SUMMARY:${text}`];
+  if (e.remind !== '') lines.push('BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${text}`,`TRIGGER:-PT${e.remind}M`,'END:VALARM');
+  lines.push('END:VEVENT','END:VCALENDAR');
+  const a = el('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/calendar'}));
+  a.download = 'event.ics';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// In-app reminders: they fire only while the app is open (a closed app needs a push server)
+async function checkReminders(){
+  if (document.querySelector('main').hidden || !('Notification' in window)|| Notification.permission !== 'granted') return;
+  const now = Date.now();
+  for (const e of events){
+    if (e.remind === '' || e.notified) continue;
+    const at = new Date(`${e.date}T${e.time || '09:00'}`).getTime() - e.remind*60000;
+    if (now >= at && now - at < 3600000){
+      e.notified = true; persist();
+      const opts = { body: e.time || 'היום', icon: 'icon-192.png' };
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg) reg.showNotification(e.title, opts); else new Notification(e.title, opts);
+    }
+  }
+}
+setInterval(checkReminders, 30000);
+
+// Screen lock. It hides the app on this device; it is not encryption
+const SALT = 'lmsbFOjLBSNmSMWxfPx4rg==';
+const HASH = '2weKjX8EUKcEGcWhU0P5A67jvVpnbGrgwSwJMA7GB7g=';
+const AUTH = 'calendar.auth';
+
+async function derive(password){
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const salt = Uint8Array.from(atob(SALT), c => c.charCodeAt(0));
+  const bits = await crypto.subtle.deriveBits({name:'PBKDF2', hash:'SHA-256', salt, iterations:600000}, key, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+
+function unlocked(yes){
+  $('lock').hidden = yes;
+  document.querySelector('main').hidden = !yes;
+  $('add').hidden = !yes;
+  if (yes) checkReminders();
+}
+
+$('lock').onsubmit = async ev => {
+  ev.preventDefault();
+  $('lockMsg').textContent = '';
+  if (await derive($('pw').value) !== HASH){ $('lockMsg').textContent = 'סיסמה שגויה'; return; }
+  try { ($('keep').checked ? localStorage : sessionStorage).setItem(AUTH, HASH); } catch {}
+  $('pw').value = '';
+  unlocked(true);
+};
+
+$('logout').onclick = () => {
+  localStorage.removeItem(AUTH); sessionStorage.removeItem(AUTH);
+  unlocked(false);
+};
+
+unlocked(localStorage.getItem(AUTH) === HASH || sessionStorage.getItem(AUTH) === HASH);
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+render();
+</script>
+</body>
+</html>
