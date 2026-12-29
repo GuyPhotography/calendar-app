@@ -207,6 +207,9 @@ main:not(.current) #today{background:var(--grad);color:#fff;box-shadow:0 0 18px 
 #todos{padding-bottom:240px}
 body.todo #toast{bottom:calc(206px + env(safe-area-inset-bottom))}
 #sheet.for-task label:has([name=time],[name=till],[name=end],[name=remind]),#sheet.for-task .row:has([name=till]),#sheet.for-task .colors{display:none}
+#add{left:auto;right:18px;transform:none;width:56px;height:56px;padding:0;border-radius:50%;display:grid;place-items:center}
+#add:active{transform:scale(.9)}
+#add svg{width:32px;height:32px;stroke-width:2.6}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -257,7 +260,7 @@ body.todo #toast{bottom:calc(206px + env(safe-area-inset-bottom))}
   <button type="button" id="tabCal" class="on">📅 יומן</button>
   <button type="button" id="tabTodo">✅ משימות</button>
 </div>
-<button id="add" hidden>+ אירוע חדש</button>
+<button id="add" hidden aria-label="אירוע חדש"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
 <button id="mic" hidden aria-label="הוספה בדיבור">🎤</button>
 <div id="toast" role="status" hidden></div>
 
@@ -1227,12 +1230,15 @@ $('mic').onclick = () => {
   rec.onend = () => {
     listening = null; $('mic').classList.remove('on');
     if (text) heard(text);
+    else if ($('toast').textContent.startsWith('מקשיב')) toast('', 0);
   };
   listening = rec; $('mic').classList.add('on');
   toast(onTasks() ? 'מקשיב... למשל: "לשלוח חשבונית מחר"' : 'מקשיב... למשל: "יש לי אימון היום בשעה 9, תזכורת שעה לפני"', 0);
   rec.start();
 };
 
+// leaving the app ends the recording
+addEventListener('visibilitychange', () => { if (document.hidden) listening?.abort(); });
 localStorage.removeItem('calendar.aiKey');
 </script>
 </body>
