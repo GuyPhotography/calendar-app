@@ -99,14 +99,14 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
 #mic.on{background:var(--grad);animation:pulse 1s ease-in-out infinite}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));max-width:440px;margin:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;text-align:center;box-shadow:0 8px 30px #0006;animation:rise .25s ease}
 @keyframes pulse{50%{transform:scale(1.12);box-shadow:0 0 0 14px #0ea5e933}}
-/* small menu for one event */
-#menu{width:min(280px,82vw);margin:auto;padding:0;border:1px solid var(--line);border-radius:24px;box-shadow:0 20px 60px #0008}
+/* menu for one event: opens right on the event that was tapped, a bit bigger than it */
+#menu{position:fixed;inset:auto;margin:0;max-width:none;padding:0;border:1px solid var(--line);border-radius:20px;box-shadow:0 16px 44px #000a}
 #menu[open]{animation:menuIn .28s cubic-bezier(.2,1.5,.4,1)}
 #menu[open].closing{animation:menuOut .16s ease-in forwards}
-#menu::backdrop{background:#0008;backdrop-filter:blur(3px);animation:fade .25s ease}
-#menu>div{padding:14px;display:flex;flex-direction:column;gap:10px}
-#menuTitle{display:block;text-align:center;padding:2px 0 4px}
-#menu button{padding:14px;border-radius:14px;background:var(--bg);font-size:17px;font-weight:600}
+#menu::backdrop{background:#0003}
+#menu>div{padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#menuTitle{grid-column:1/-1;display:block;text-align:center;font-size:24px;padding:0 0 2px}
+#menu button{padding:15px;border-radius:14px;background:var(--bg);font-size:19px;font-weight:600}
 #menu[open] button{animation:rise .3s ease .06s backwards}
 #menu[open] #menuDel{animation-delay:.12s}
 #menu #menuDel{background:#e5484d;color:#fff}
@@ -263,7 +263,7 @@ function render(){
     const text = el('span');
     text.append(el('b',null,emojiFor(e.title) + ' ' + e.title), el('small',null,(e.time ? e.time + (e.till ? '–' + e.till : '') : 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
     b.append(bar, text);
-    b.onclick = () => openMenu(e);
+    b.onclick = ev => openMenu(e, ev);
     return b;
   });
   $('list').replaceChildren(...(list.length ? list : [el('div','empty','אין כלום ביום הזה 🎉')]));
@@ -315,11 +315,22 @@ $('form').elements.title.addEventListener('input', () => {
 $('colors').addEventListener('change', () => pickedColor = true);
 
 let chosen = null;
-function openMenu(e){
+function openMenu(e, tap){
   chosen = e;
   $('menuTitle').textContent = emojiFor(e.title) + ' ' + e.title;
   $('menu').classList.remove('closing');
-  $('menu').showModal();
+  const menu = $('menu');
+  menu.showModal();
+  // sit on the tapped event, grow out of the finger, stay inside the screen
+  const card = tap.currentTarget.getBoundingClientRect();
+  const width = Math.min(card.width + 12, innerWidth - 12);
+  menu.style.width = width + 'px';
+  const height = menu.offsetHeight;
+  const left = Math.min(Math.max(6, card.left - 6), innerWidth - width - 6);
+  const top = Math.min(Math.max(6, card.top + card.height/2 - height/2), innerHeight - height - 6);
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+  menu.style.transformOrigin = `${(tap.clientX || card.left + card.width/2) - left}px ${(tap.clientY || card.top + card.height/2) - top}px`;
 }
 // lets the closing animation finish first
 function closeMenu(then){
