@@ -113,7 +113,7 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
 @keyframes menuIn{from{opacity:0;transform:scale(.7)}}
 @keyframes menuOut{to{opacity:0;transform:scale(.85)}}
 @keyframes fade{from{opacity:0}}
-#gcal{display:block;margin:0 auto 96px;padding:10px 18px;border-radius:20px;background:var(--card);color:var(--muted);font-size:13px}
+#gcal{display:block;margin:16px auto 0;padding:10px 18px;border-radius:20px;background:var(--card);color:var(--muted);font-size:13px}
 #gcal[hidden]{display:none}
 /* edit window: a see-through card in the middle of the screen */
 #sheet{width:min(360px,92vw);max-height:92vh;margin:auto;padding:16px;border-radius:28px;border:1px solid #ffffff2e;
@@ -615,9 +615,10 @@ $('install').onclick = async () => { await installPrompt?.prompt(); installPromp
 render();
 
 // Full screen inside a normal browser tab too (an installed app already is)
-addEventListener('click', () => {
+addEventListener('click', event => {
   const root = document.documentElement;
   if (document.fullscreenElement || !root.requestFullscreen) return;
+  if (event.target.closest?.('#gcal')) return; // Google's window needs this tap
   if (!matchMedia('(pointer:coarse)').matches) return;
   if (matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
   root.requestFullscreen({navigationUI:'hide'}).catch(() => {});
@@ -661,6 +662,7 @@ function showGoogle(){
   const connected = !!sent(), {put, gone} = pending(), waiting = put.length + gone.length;
   const live = token && Date.now() < tokenUntil;
   $('gcal').hidden = !GOOGLE_CLIENT_ID || $('add').hidden || (connected && (!waiting || live));
+  if (!$('gcal').hidden) loadGoogle();
   $('gcal').textContent = connected ? `🔄 לעדכן את היומן של גוגל (${waiting})` : '📅 חיבור ליומן של גוגל';
 }
 
@@ -713,17 +715,23 @@ function connectGoogle(){
         toast('מחובר ליומן של גוגל ✓');
         sync();
       },
-      error_callback: () => toast('החלון של גוגל נסגר לפני שאושר')
+      error_callback: err => toast(err?.type === 'popup_failed_to_open' ? 'הדפדפן חסם את החלון של גוגל. לחץ שוב' : 'החלון של גוגל נסגר לפני שאושר', 6000)
     });
     tokenClient.requestAccessToken({prompt: ''});
   };
   if (window.google?.accounts) return ask();
-  const script = document.createElement('script');
-  script.src = 'https://accounts.google.com/gsi/client';
-  script.onload = ask;
-  script.onerror = () => toast('אין חיבור לגוגל כרגע');
-  document.head.append(script);
+  loadGoogle();
+  toast('רגע, טוען את גוגל. לחץ שוב בעוד שנייה');
 }
+let loading = null;
+function loadGoogle(){
+  if (loading || window.google?.accounts) return;
+  loading = document.createElement('script');
+  loading.src = 'https://accounts.google.com/gsi/client';
+  loading.onerror = () => { loading.remove(); loading = null; toast('אין חיבור לגוגל כרגע'); };
+  document.head.append(loading);
+}
+document.querySelector('main').append($('gcal'));
 $('gcal').onclick = connectGoogle;
 addEventListener('saved', sync);
 new MutationObserver(showGoogle).observe($('add'), {attributes: true});
