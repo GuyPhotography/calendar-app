@@ -245,9 +245,6 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
     <div class="track"><i id="track"></i></div>
   </div>
   <div id="tasks"></div>
-  <form id="newTask">
-    <input id="taskText" placeholder="משימה חדשה…" autocomplete="off" enterkeyhint="done">
-  </form>
 </div>
 <div id="tabs" hidden>
   <button type="button" id="tabCal" class="on">📅 יומן</button>
@@ -413,7 +410,7 @@ function openSheet(e){
   pickedColor = false;
   f.remind.value = e?.remind ?? '';
   f.color.value = e?.color || autoColor('');
-  $('del').hidden = !e;
+  $('del').hidden = !e || !!e.draft;
   $('sheet').classList.remove('closing');
   dress();
   $('sheet').showModal();
@@ -511,6 +508,13 @@ function read(){
 $('form').onsubmit = () => {
   const ev = read();
   if (!ev.title) return;
+  if (isTask(editing) && editing.draft){
+    delete editing.draft;
+    // a date written inside the name counts too: "... עד ל-16"
+    const said = ev.date ? null : makeTask(ev.title);
+    if (said?.date) Object.assign(ev, {title: said.title, date: said.date, time: said.time, till: said.till, end: said.end, remind: said.remind});
+    return addTask(Object.assign(editing, ev, {size: sheetSize || said?.size || ''}));
+  }
   if (isTask(editing)){ delete editing.notified; if (!ev.date) ev.time = ev.till = ev.end = ''; Object.assign(editing, ev, {size: sheetSize}); return saveTasks(); }
   events = events.filter(e => e.id !== ev.id).concat(ev);
   selected = ev.date;
@@ -552,7 +556,8 @@ $('menu').onclick = e => { if (e.target === $('menu')) closeMenu(); }; // tap ou
 $('menuEdit').onclick = () => closeMenu(() => openSheet(chosen));
 $('menuDel').onclick = () => closeMenu(() => isTask(chosen) ? removeTask(chosen) : removeEvent(chosen));
 
-$('add').onclick = () => openSheet();
+// the same plus and the same window on both tabs; a new task starts as a draft
+$('add').onclick = () => openSheet(onTasks() ? {id: 't' + Date.now(), title: '', date: '', size: '', done: false, draft: true} : undefined);
 $('cancel').onclick = () => closeSheet();
 $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); }; // tap outside
 $('del').onclick = () => { const gone = editing; closeSheet(() => isTask(gone) ? removeTask(gone) : removeEvent(gone)); };
@@ -732,17 +737,10 @@ function taskRow(t){
   box.append(check, text, size);
   return box;
 }
-$('newTask').onsubmit = e => {
-  e.preventDefault();
-  const text = $('taskText').value.trim();
-  if (!text) return;
-  const t = makeTask(text);
-  addTask(t);
-  $('taskText').value = '';
-};
 function showTab(todo){
   document.querySelector('main').hidden = todo;
-  $('add').hidden = todo;
+  $('add').hidden = false;
+  $('add').setAttribute('aria-label', todo ? 'משימה חדשה' : 'אירוע חדש');
   document.body.classList.toggle('todo', todo);
   $('todos').hidden = !todo;
   $('tabCal').classList.toggle('on', !todo);
