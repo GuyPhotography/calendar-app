@@ -685,14 +685,43 @@ function renderTasks(){
   $('tasks').replaceChildren(...(rows.length ? rows : [el('div','empty','אין כאן כלום')]));
   fresh = null;
 }
-setInterval(() => { if (purgeDone()) renderTasks(); }, 60000);function taskRow(t){
+setInterval(() => { if (purgeDone()) renderTasks(); }, 60000);// ticking a task: it hops to its new section and lands with a bounce, the rest slide to make room
+function toggleTask(t){
+  const rows = () => [...$('tasks').querySelectorAll('.task')];
+  const was = new Map(rows().map(r => [r.dataset.id, r.getBoundingClientRect().top]));
+  t.done = !t.done;
+  t.doneAt = t.done ? Date.now() : 0;
+  fresh = t.id;
+  saveTasks();
+  if (!$('tasks').animate || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  for (const row of rows()){
+    row.style.animation = 'none'; // no fade-in: the rows move instead
+    const d = (was.get(row.dataset.id) ?? row.getBoundingClientRect().top) - row.getBoundingClientRect().top;
+    if (row.dataset.id !== t.id){
+      if (d) row.animate([{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 450, easing: 'cubic-bezier(.3,.8,.3,1)'});
+      continue;
+    }
+    const way = d < 0 ? 1 : -1; // 1 going down, -1 going back up
+    row.style.position = 'relative'; row.style.zIndex = 5;
+    row.animate([
+      {transform: `translateY(${d}px) scale(1)`},
+      {transform: `translateY(${d - way * 18}px) scale(1.06)`, offset: .18},
+      {transform: `translateY(${way * 16}px) scale(1.03,.92)`, offset: .62},
+      {transform: `translateY(${way * -9}px) scale(.99,1.03)`, offset: .78},
+      {transform: `translateY(${way * 4}px) scale(1.01,.98)`, offset: .9},
+      {transform: 'none'}
+    ], {duration: 750, easing: 'ease-in-out'});
+    setTimeout(() => row.style.zIndex = '', 750);
+  }
+}
+function taskRow(t){
   const box = el('div', 'task' + (t.done ? ' done' : '') + (t.id === fresh ? ' fresh' : ''));
   box.dataset.id = t.id;
   const check = el('button','check', t.done ? '✓' : '');
   check.setAttribute('aria-label', t.done ? 'להחזיר לביצוע' : 'לסמן כבוצע');
   box.style.setProperty('--c', t.color);
   box.onclick = ev => openMenu(t, ev);
-  check.onclick = ev => { ev.stopPropagation(); t.done = !t.done; t.doneAt = t.done ? Date.now() : 0; fresh = t.id; saveTasks(); };
+  check.onclick = ev => { ev.stopPropagation(); toggleTask(t); };
   const text = el('span');
   text.append(el('b', null, emojiFor(t.title) + ' ' + t.title));
   if (t.date) text.append(el('small', null, taskWhen(t)));
@@ -1183,7 +1212,7 @@ function finishTask(said){
   const names = bare(m[1]);
   const found = tasks.filter(t => !t.done && names.every(n => bare(t.title).join(' ').includes(n)));
   if (!names.length || found.length !== 1){ toast(found.length > 1 ? 'יש כמה משימות כאלה. תגיד את השם המלא' : 'לא מצאתי משימה כזאת: ' + m[1], 7000); return true; }
-  found[0].done = true; found[0].doneAt = Date.now(); fresh = found[0].id; saveTasks();
+  toggleTask(found[0]);
   toast('בוצע: ' + emojiFor(found[0].title) + ' ' + found[0].title);
   return true;
 }
