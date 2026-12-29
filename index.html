@@ -167,7 +167,7 @@ main{padding-bottom:180px}
 .filters button{flex:1;padding:9px;border-radius:20px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:14px}
 .filters button.on{background:var(--grad);color:#fff;border-color:transparent}
 .task{display:flex;align-items:center;gap:12px;padding:10px 12px;margin-bottom:8px;animation:rise .35s ease both}
-.task span{flex:1;overflow-wrap:anywhere;font-weight:500}
+.task>span:not(.hg){flex:1;overflow-wrap:anywhere;font-weight:500}
 .task.done span{color:var(--muted);text-decoration:line-through}
 .check{width:28px;height:28px;flex:none;border-radius:50%;border:2px solid var(--accent);display:grid;place-items:center;color:#fff;padding:0}
 .task.done .check{background:var(--grad);border-color:transparent}
@@ -180,7 +180,7 @@ main{padding-bottom:180px}
 body.todo #newTask{left:84px}
 #newTask{position:fixed;left:16px;right:16px;bottom:calc(86px + env(safe-area-inset-bottom));max-width:448px;margin:auto;display:flex;gap:8px}
 #newTask input{flex:1;min-width:0;margin:0;background:var(--card);border-radius:28px;padding:13px 18px;box-shadow:0 8px 24px #0004}
-#newTask button{width:52px;height:52px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:28px;box-shadow:0 10px 30px #0ea5e966}
+#newTask>button{width:52px;height:52px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:28px;box-shadow:0 10px 30px #0ea5e966}
 /* the month we are in stands out; other months are toned down and "today" lights up to lead back */
 .cal{position:relative;transition:box-shadow .3s,filter .3s}
 main.current .cal{border:2px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,var(--grad) border-box;box-shadow:0 0 38px -6px #0ea5e9b3}
@@ -188,6 +188,24 @@ main.current .cal::after{content:'החודש הנוכחי';position:absolute;top
 main:not(.current) .cal{filter:saturate(.25);border-style:dashed;box-shadow:none}
 main:not(.current) h1#title{background:none;color:var(--muted)}
 main:not(.current) #today{background:var(--grad);color:#fff;box-shadow:0 0 18px #0ea5e999}
+/* how long a task takes: three symbols */
+#newTask{flex-wrap:wrap}
+.sizes{display:flex;gap:6px;justify-content:center}
+#newSizes{width:100%}
+.sizes button{flex:1;padding:7px 4px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:13px;white-space:nowrap}
+.sizes button.on{background:var(--grad);color:#fff;border-color:transparent;font-weight:700}
+#sheetSizes{margin-bottom:14px}
+.size{flex:none;min-width:34px;height:34px;border-radius:17px;background:var(--bg);font-size:17px;padding:0}
+.size.none{opacity:.3}
+.size{display:grid;place-items:center}
+.sizes button{display:flex;align-items:center;justify-content:center;gap:5px}
+.hg{display:inline-flex;flex:none}
+.hg svg{width:20px;height:20px;stroke-width:1.8}
+.hg .sand{fill:currentColor;stroke:none}
+.hg1{color:#22d3ee}.hg2{color:#f5c518}.hg3{color:#ff6b6f}
+.sizes button.on .hg{color:#fff}
+#todos{padding-bottom:240px}
+body.todo #toast{bottom:calc(206px + env(safe-area-inset-bottom))}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -229,6 +247,7 @@ main:not(.current) #today{background:var(--grad);color:#fff;box-shadow:0 0 18px 
   </div>
   <div id="tasks"></div>
   <form id="newTask">
+    <div class="sizes" id="newSizes"></div>
     <input id="taskText" placeholder="משימה חדשה…" autocomplete="off" enterkeyhint="done">
     <button aria-label="הוספה">+</button>
   </form>
@@ -278,6 +297,7 @@ main:not(.current) #today{background:var(--grad);color:#fff;box-shadow:0 0 18px 
       </select>
     </label>
     <div class="colors" id="colors"></div>
+    <div class="sizes" id="sheetSizes"></div>
     <div class="actions">
       <button class="save" value="save">שמור</button>
     </div>
@@ -385,6 +405,9 @@ function openSheet(e){
   f.title.value = e?.title || '';
   f.date.value = isTask(e) ? e.date : e?.date || selected;
   f.date.required = !isTask(e);
+  $('sheetSizes').hidden = !isTask(e);
+  sheetSize = e?.size || '';
+  sizePicker($('sheetSizes'), () => sheetSize, k => sheetSize = k);
   f.time.value = e?.time || '';
   f.end.value = e?.end || '';
   f.till.value = e?.till || '';
@@ -489,7 +512,7 @@ function read(){
 $('form').onsubmit = () => {
   const ev = read();
   if (!ev.title) return;
-  if (isTask(editing)){ delete editing.notified; Object.assign(editing, ev); return saveTasks(); }
+  if (isTask(editing)){ delete editing.notified; Object.assign(editing, ev, {size: sheetSize}); return saveTasks(); }
   events = events.filter(e => e.id !== ev.id).concat(ev);
   selected = ev.date;
   view = new Date(ev.date+'T00:00'); view.setDate(1);
@@ -575,12 +598,51 @@ let tasks = [];
 try { tasks = JSON.parse(localStorage.getItem(TASKS)) || []; } catch {}
 tasks.forEach(t => { t.title ??= t.text; t.date ??= ''; t.time ??= ''; t.remind ??= ''; t.color ??= autoColor(t.title); });
 const isTask = x => !!x && 'done' in x;
+// an hourglass with more sand the longer the task takes
+const SIZES = {1: 'קצר', 2: 'בינוני', 3: 'ארוך'};
+const SAND = {
+  1: 'M9.5 21c0-1.4 1.1-2.3 2.5-2.3s2.5.9 2.5 2.3z',
+  2: 'M7.6 21c.3-3 2.8-3.800 4.400-6 1.6 2.200 4.100 3 4.400 6z',
+  3: 'M7.6 21c.3-3 2.8-3.800 4.400-6 1.6 2.200 4.100 3 4.400 6zM7.8 4.500h8.400c-.6 2.800-3 3.700-4.200 6-1.200-2.300-3.600-3.200-4.200-6z'
+};
+function hourglass(k){
+  const s = el('span', 'hg hg' + (k || 0));
+  s.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/>' + (SAND[k] ? `<path class="sand" d="${SAND[k]}"/>` : '') + '</svg>';
+  return s;
+}
+let newSize = '', sheetSize = '';
+// three buttons; pressing the chosen one again clears it
+function sizePicker(box, get, set){
+  const draw = () => box.replaceChildren(...Object.entries(SIZES).map(([k, name]) => {
+    const b = el('button', get() === k ? 'on' : '');
+    b.append(hourglass(k), name);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', get() === k);
+    b.onclick = () => { set(get() === k ? '' : k); draw(); };
+    return b;
+  }));
+  draw();
+  return draw;
+}
 const onTasks = () => !$('todos').hidden;
 // the calendar's rules (date, time, reminder) read from what was typed or said; a task may have no date
-function makeTask(said){
-  const {hasDate, rest, ...p} = parseSpeech(said);
-  if (!hasDate && !p.time && p.remind === '') p.date = '';
-  return {id: 't' + Date.now(), ...p, color: autoColor(p.title), done: false};
+function makeTask(said, now = new Date()){
+  let text = said, size = '', day = '';
+  text = text.replace(/(^| )ו?(?:משימה|זמן) (קצרה?|בינונית?|ארוכה?)(?= |$)/, (all, gap, word) => { size = word[0] === 'ק' ? '1' : word[0] === 'ב' ? '2' : '3'; return gap; });
+  // "עד ל-16": a last day to finish by ("מ-10 עד 12" stays an hour range)
+  if (!/(?:מ|בין |משעה )-?\d/.test(text)){
+    text = text.replace(/(^| )ו?עד(?: ל| ה)?[- ]?(?=\d{1,2}(?:[/.]\d| [בל]?-?(?:ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר)))/, '$1ב-')
+      .replace(/(^| )ו?עד(?: ל| ה)?[- ]?(\d{1,2})(?=[ .,!?]|$)/, (all, gap, d) => {
+        const at = new Date(now.getFullYear(), now.getMonth(), +d);
+        if (+d < now.getDate()) at.setMonth(at.getMonth() + 1);
+        day = iso(at);
+        return gap;
+      });
+  }
+  const {hasDate, rest, ...p} = parseSpeech(text, now);
+  if (day) p.date = day;
+  else if (!hasDate && !p.time && p.remind === '') p.date = '';
+  return {id: 't' + Date.now(), ...p, color: autoColor(p.title), size, done: false};
 }
 function addTask(t){
   tasks.unshift(t);
@@ -597,7 +659,7 @@ function removeTask(t){
   saveTasks();
   toastUndo(before, () => { tasks = JSON.parse(before); saveTasks(); });
 }
-const taskWhen = t => !t.date ? '' : short(t.date) + (t.end ? ' עד ' + short(t.end) : '') + (t.time ? ' · ' + t.time + (t.till ? '–' + t.till : '') : '') + (t.remind !== '' ? ' · עם תזכורת' : '');
+const taskWhen = t => !t.date ? '' : 'עד ' + short(t.date) + (t.end ? ' עד ' + short(t.end) : '') + (t.time ? ' · ' + t.time + (t.till ? '–' + t.till : '') : '') + (t.remind !== '' ? ' · עם תזכורת' : '');
 let filter = 'all', fresh = null;
 
 function saveTasks(){
@@ -610,7 +672,9 @@ function renderTasks(){
   $('left').textContent = !tasks.length ? 'אין משימות עדיין' : left === 1 ? 'משימה אחת נשארה' : left ? `${left} משימות נשארו` : 'הכול בוצע 🎉';
   $('count').textContent = tasks.length ? `${done} מתוך ${tasks.length}` : '';
   $('track').style.width = (tasks.length ? done / tasks.length * 100 : 0) + '%';
-  const shown = tasks.filter(t => filter === 'all' || t.done === (filter === 'done'));
+  // open tasks first, the nearest last day on top, tasks without a date after them
+  const shown = tasks.filter(t => filter === 'all' || t.done === (filter === 'done'))
+    .sort((a, b) => a.done - b.done || (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'));
   $('tasks').replaceChildren(...(shown.length ? shown.map(taskRow) : [el('div','empty','אין כאן כלום')]));
   fresh = null;
 }
@@ -628,7 +692,11 @@ function taskRow(t){
   const text = el('span');
   text.append(el('b', null, emojiFor(t.title) + ' ' + t.title));
   if (t.date) text.append(el('small', null, taskWhen(t)));
-  box.append(check, text, x);
+  const size = el('button', 'size' + (SIZES[t.size] ? '' : ' none'));
+  size.append(hourglass(t.size));
+  size.setAttribute('aria-label', 'משך: ' + (SIZES[t.size] || 'לא נבחר'));
+  size.onclick = ev => { ev.stopPropagation(); t.size = String((+t.size || 0) % 3 + 1); saveTasks(); };
+  box.append(check, text, size, x);
   return box;
 }
 function setFilter(f){
@@ -637,12 +705,16 @@ function setFilter(f){
   renderTasks();
 }
 document.querySelectorAll('.filters button').forEach(b => b.onclick = () => setFilter(b.dataset.f));
+const drawNewSizes = sizePicker($('newSizes'), () => newSize, k => newSize = k);
 $('newTask').onsubmit = e => {
   e.preventDefault();
   const text = $('taskText').value.trim();
   if (!text) return;
-  addTask(makeTask(text));
+  const t = makeTask(text);
+  t.size ||= newSize;
+  addTask(t);
   $('taskText').value = '';
+  newSize = ''; drawNewSizes();
 };
 function showTab(todo){
   document.querySelector('main').hidden = todo;
