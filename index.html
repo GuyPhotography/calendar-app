@@ -204,8 +204,8 @@ main:not(.current) #today{background:var(--grad);color:#fff;box-shadow:0 0 18px 
 .hg .sand{fill:currentColor;stroke:none}
 .hg1{color:#22d3ee}.hg2{color:#f5c518}.hg3{color:#ff6b6f}
 .sizes button.on .hg{color:#fff}
-#todos{padding-bottom:240px}
-body.todo #toast{bottom:calc(206px + env(safe-area-inset-bottom))}
+#todos h2{margin:16px 4px 10px}
+body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 #sheet.for-task label:has([name=time],[name=till],[name=end],[name=remind]),#sheet.for-task .row:has([name=till]),#sheet.for-task .colors{display:none}
 #add{left:auto;right:18px;transform:none;width:56px;height:56px;padding:0;border-radius:50%;display:grid;place-items:center}
 #add:active{transform:scale(.9)}
@@ -244,16 +244,9 @@ body.todo #toast{bottom:calc(206px + env(safe-area-inset-bottom))}
     <div><span id="left"></span><small id="count"></small></div>
     <div class="track"><i id="track"></i></div>
   </div>
-  <div class="filters">
-    <button type="button" data-f="all" class="on">הכול</button>
-    <button type="button" data-f="open">לביצוע</button>
-    <button type="button" data-f="done">בוצעו</button>
-  </div>
   <div id="tasks"></div>
   <form id="newTask">
-    <div class="sizes" id="newSizes"></div>
     <input id="taskText" placeholder="משימה חדשה…" autocomplete="off" enterkeyhint="done">
-    <button aria-label="הוספה">+</button>
   </form>
 </div>
 <div id="tabs" hidden>
@@ -616,7 +609,7 @@ function hourglass(k){
   s.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/>' + (SAND[k] ? `<path class="sand" d="${SAND[k]}"/>` : '') + '</svg>';
   return s;
 }
-let newSize = '', sheetSize = '';
+let sheetSize = '';
 // three buttons; pressing the chosen one again clears it
 function sizePicker(box, get, set){
   const draw = () => box.replaceChildren(...Object.entries(SIZES).map(([k, name]) => {
@@ -653,9 +646,7 @@ function makeTask(said, now = new Date()){
 function addTask(t){
   tasks.unshift(t);
   fresh = t.id;
-  if (filter === 'done') filter = 'all';
-  localStorage.setItem(TASKS, JSON.stringify(tasks));
-  setFilter(filter);
+  saveTasks();
   if (t.remind !== '' && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
 }
 function removeTask(t){
@@ -666,32 +657,42 @@ function removeTask(t){
   toastUndo(before, () => { tasks = JSON.parse(before); saveTasks(); });
 }
 const taskWhen = t => !t.date ? '' : 'עד ' + short(t.date) + (t.end ? ' עד ' + short(t.end) : '') + (t.time ? ' · ' + t.time + (t.till ? '–' + t.till : '') : '') + (t.remind !== '' ? ' · עם תזכורת' : '');
-let filter = 'all', fresh = null;
+let fresh = null;
 
 function saveTasks(){
   try { localStorage.setItem(TASKS, JSON.stringify(tasks)); }
   catch { alert('לא הצלחתי לשמור בדפדפן הזה'); }
   renderTasks();
 }
+// a finished task stays for a day and then goes
+function purgeDone(){
+  const keep = tasks.filter(t => !t.done || Date.now() - (t.doneAt ||= Date.now()) < 864e5);
+  const gone = keep.length < tasks.length;
+  tasks = keep;
+  try { localStorage.setItem(TASKS, JSON.stringify(tasks)); } catch {}
+  return gone;
+}
 function renderTasks(){
+  purgeDone();
   const done = tasks.filter(t => t.done).length, left = tasks.length - done;
   $('left').textContent = !tasks.length ? 'אין משימות עדיין' : left === 1 ? 'משימה אחת נשארה' : left ? `${left} משימות נשארו` : 'הכול בוצע 🎉';
   $('count').textContent = tasks.length ? `${done} מתוך ${tasks.length}` : '';
   $('track').style.width = (tasks.length ? done / tasks.length * 100 : 0) + '%';
-  // open tasks first, the nearest last day on top, tasks without a date after them
-  const shown = tasks.filter(t => filter === 'all' || t.done === (filter === 'done'))
-    .sort((a, b) => a.done - b.done || (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'));
-  $('tasks').replaceChildren(...(shown.length ? shown.map(taskRow) : [el('div','empty','אין כאן כלום')]));
+  // the nearest last day on top, tasks without a date after them
+  const sorted = [...tasks].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'));
+  const section = (name, list) => list.length ? [el('h2', null, name), ...list.map(taskRow)] : [];
+  const rows = [...section('לביצוע', sorted.filter(t => !t.done)), ...section('בוצעו', sorted.filter(t => t.done))];
+  $('tasks').replaceChildren(...(rows.length ? rows : [el('div','empty','אין כאן כלום')]));
   fresh = null;
 }
-function taskRow(t){
+setInterval(() => { if (purgeDone()) renderTasks(); }, 60000);function taskRow(t){
   const box = el('div', 'task' + (t.done ? ' done' : '') + (t.id === fresh ? ' fresh' : ''));
   box.dataset.id = t.id;
   const check = el('button','check', t.done ? '✓' : '');
   check.setAttribute('aria-label', t.done ? 'להחזיר לביצוע' : 'לסמן כבוצע');
   box.style.setProperty('--c', t.color);
   box.onclick = ev => openMenu(t, ev);
-  check.onclick = ev => { ev.stopPropagation(); t.done = !t.done; fresh = t.id; saveTasks(); };
+  check.onclick = ev => { ev.stopPropagation(); t.done = !t.done; t.doneAt = t.done ? Date.now() : 0; fresh = t.id; saveTasks(); };
   const text = el('span');
   text.append(el('b', null, emojiFor(t.title) + ' ' + t.title));
   if (t.date) text.append(el('small', null, taskWhen(t)));
@@ -702,22 +703,13 @@ function taskRow(t){
   box.append(check, text, size);
   return box;
 }
-function setFilter(f){
-  filter = f;
-  document.querySelectorAll('.filters button').forEach(b => b.classList.toggle('on', b.dataset.f === f));
-  renderTasks();
-}
-document.querySelectorAll('.filters button').forEach(b => b.onclick = () => setFilter(b.dataset.f));
-const drawNewSizes = sizePicker($('newSizes'), () => newSize, k => newSize = k);
 $('newTask').onsubmit = e => {
   e.preventDefault();
   const text = $('taskText').value.trim();
   if (!text) return;
   const t = makeTask(text);
-  t.size ||= newSize;
   addTask(t);
   $('taskText').value = '';
-  newSize = ''; drawNewSizes();
 };
 function showTab(todo){
   document.querySelector('main').hidden = todo;
@@ -1191,7 +1183,7 @@ function finishTask(said){
   const names = bare(m[1]);
   const found = tasks.filter(t => !t.done && names.every(n => bare(t.title).join(' ').includes(n)));
   if (!names.length || found.length !== 1){ toast(found.length > 1 ? 'יש כמה משימות כאלה. תגיד את השם המלא' : 'לא מצאתי משימה כזאת: ' + m[1], 7000); return true; }
-  found[0].done = true; fresh = found[0].id; saveTasks();
+  found[0].done = true; found[0].doneAt = Date.now(); fresh = found[0].id; saveTasks();
   toast('בוצע: ' + emojiFor(found[0].title) + ' ' + found[0].title);
   return true;
 }
