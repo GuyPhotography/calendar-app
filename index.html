@@ -250,6 +250,8 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 #keep::after{content:'';position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .25s cubic-bezier(.34,1.8,.64,1)}
 #keep:checked{background:var(--grad)}
 #keep:checked::after{transform:translateX(-18px)}
+.pickName.first{text-align:center;font-weight:700}
+#picker .day:disabled{opacity:.18;cursor:default}
 #confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60}
 /* the tick: one clean circle, painted right up to its edge, with a drawn mark */
 .task .check{width:28px;height:28px;aspect-ratio:1;border-radius:50%;overflow:hidden;line-height:0}
@@ -373,6 +375,9 @@ const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,'0');
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 
+// declared up here: saving and Google's button use these while the page is still loading
+function addDays(day, n){ const d = new Date(day + 'T00:00'); d.setDate(d.getDate() + n); return iso(d); }
+let toastTimer;
 let events = [];
 try { events = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
 let selected = iso(new Date());
@@ -678,7 +683,11 @@ function openPicker(f){
   box.classList.remove('closing');
   if (f.tagName === 'SELECT') pickFromList(box, f);
   else if (f.type === 'date') pickDate(box, f);
-  else pickTime(box, f);
+  else {
+    const needStart = f.name === 'till' && !$('form').elements.time.value;
+    pickTime(box, needStart ? $('form').elements.time : f);
+    if (needStart) box.prepend(el('span', 'pickName first', 'קודם שעת התחלה'));
+  }
   box.showModal();
 }
 function pickFromList(box, f){
@@ -710,6 +719,7 @@ function pickDate(box, f){
       if (d.getMonth() !== month.getMonth()) b.classList.add('out');
       if (key === iso(new Date())) b.classList.add('now');
       if (key === f.value) b.classList.add('sel');
+      if (f.name === 'end' && key < $('form').elements.date.value){ b.classList.add('out'); b.disabled = true; }
       grid.append(b);
     }
     grid.classList.remove('from-left','from-right');
@@ -723,7 +733,9 @@ function pickDate(box, f){
 }
 function pickTime(box, f){
   // an analog face: drag the hand for the hour (inner ring = 13 to 00), then for the minutes
-  let [hour, minute] = (f.value || '09:00').split(':').map(Number);
+  const start = $('form').elements.time.value;
+  const after = f.name === 'till' && start ? pad((+start.slice(0,2) + 1) % 24) + start.slice(2) : '09:00';
+  let [hour, minute] = (f.value || after).split(':').map(Number);
   let mode = 'h', angle = 0;
   const head = el('div','clockHead'); head.dir = 'ltr';
   const hourTab = button('', '', () => show('h')), minuteTab = button('', '', () => show('m'));
@@ -1257,7 +1269,6 @@ showGoogle();
 sync(); // anything still waiting goes out now
 
 // ---- Voice ----
-let toastTimer;
 function toast(text, ms = 4000){
   $('toast').textContent = text; $('toast').hidden = !text; $('toast').onclick = null; $('toast').classList.remove('undo', 'leaving'); $('toast').removeAttribute('aria-label');
   clearTimeout(toastTimer);
@@ -1380,7 +1391,6 @@ function parseSpeech(said, now = new Date()){
 const ORDER = /^(?:אז |אוקיי )?(תזיז|תעביר|תדחה|תקדים|תשנה|תמחק|תמחוק|תבטל|תוריד)(?: לי)? (.+)$/;
 const bare = s => s.replace(/(?<=^| )(?:את|של|שלי|אירוע|האירוע)(?= |$)/g, ' ').split(/\s+/).filter(Boolean)
   .map(w => w.replace(/^ה+/, '')).map(w => w.length > 3 ? w.replace(/[הת]$/, '') : w);
-const addDays = (day, n) => { const d = new Date(day + 'T00:00'); d.setDate(d.getDate() + n); return iso(d); };
 const minutes = x => +x.slice(0,2) * 60 + +x.slice(3);
 const hhmm = x => pad(Math.floor(x/60)) + ':' + pad(x % 60);
 
