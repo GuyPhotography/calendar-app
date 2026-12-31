@@ -1141,7 +1141,7 @@ addEventListener('click', event => {
   root.requestFullscreen({navigationUI:'hide'}).catch(() => {});
 }, true);
 
-// ---- Google Calendar: what happens here is copied there (one way) ----
+// ---- Google Calendar: two-way, this calendar <-> the primary Google calendar ----
 // The client ID is public by design; it only works from this site's address.
 let GOOGLE_CLIENT_ID = '15168578595-csd6bhp7rk9mjg2n60grn6emd6ibmicb.apps.googleusercontent.com';
 const GSYNC = 'calendar.gsync'; // event id -> what was last sent
@@ -1158,14 +1158,16 @@ function renewDue(target){
 }
 
 const sent = () => { try { return JSON.parse(localStorage.getItem(GSYNC)); } catch { return null; } };
-const googleId = id => 'cal' + id;
+// 'G_...' ids are events that were born in Google
+const googleId = id => id.startsWith('G_') ? id.slice(2) : 'cal' + id;
 
 function toGoogle(e){
   const body = {id: googleId(e.id), status: 'confirmed', summary: e.title, colorId: GCOLORS[e.color] || '8'};
   if (e.time){
     const start = new Date(`${e.date}T${e.time}`);
     let finish = e.till ? new Date(`${e.end || e.date}T${e.till}`) : new Date(`${e.end || e.date}T${e.time}`);
-    if (!e.till || finish <= start) finish = new Date(finish.getTime() + 3600000);
+    if (!e.till || +finish === +start) finish = new Date(finish.getTime() + 3600000);
+    else if (finish < start) finish.setDate(finish.getDate() + 1); // past midnight
     const at = d => ({dateTime: `${iso(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone});
     body.start = at(start); body.end = at(finish);
   } else {
@@ -1173,6 +1175,67 @@ function toGoogle(e){
   }
   body.reminders = e.remind === '' ? {useDefault: true} : {useDefault: false, overrides: [{method: 'popup', minutes: +e.remind}]};
   return body;
+}
+
+// the other direction: a Google event as one of ours
+function fromGoogle(g, id, old){
+  const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  let date, time = '', till = '', end;
+  if (g.start.dateTime){
+    const s = new Date(g.start.dateTime), f = new Date(g.end.dateTime);
+    date = iso(s); time = hm(s); till = f > s ? hm(f) : ''; end = iso(f);
+  } else {
+    date = g.start.date; end = addDays(g.end.date, -1);
+  }
+  const title = g.summary || '(ללא כותרת)';
+  const color = Object.keys(GCOLORS).find(c => GCOLORS[c] === g.colorId) || old?.color || autoColor(title);
+  const popup = g.reminders && !g.reminders.useDefault ? g.reminders.overrides?.find(o => o.method === 'popup') : null;
+  const remind = popup ? String([0, 10, 30, 60, 1440].reduce((a, b) => Math.abs(b - popup.minutes) < Math.abs(a - popup.minutes) ? b : a)) : '';
+  return {id, title, date, time, till, end: end > date ? end : '', remind, color};
+}
+
+async function pull(){
+  const from = new Date(Date.now() - 60 * 86400000), to = new Date(Date.now() + 365 * 86400000);
+  const items = [];
+  let page = '';
+  do {
+    const query = new URLSearchParams({singleEvents: true, showDeleted: true, maxResults: 2500, timeMin: from.toISOString(), timeMax: to.toISOString()});
+    if (page) query.set('pageToken', page);
+    const res = await call('GET', `${GAPI}?${query}`);
+    if (!res.ok) throw res.status;
+    const data = await res.json();
+    items.push(...(data.items || []));
+    page = data.nextPageToken || '';
+  } while (page);
+  // an undo arrow holds a snapshot of the list; changing it now would make undo delete things
+  if ($('toast').classList.contains('undo') && !$('toast').hidden) return;
+
+  const done = sent() || {};
+  let changed = false;
+  const untouched = e => done[e.id] === JSON.stringify(toGoogle(e)); // nothing waiting to be sent
+  const drop = e => { events = events.filter(x => x !== e); delete done[e.id]; changed = true; };
+  const mineBy = new Map(events.map(e => [googleId(e.id), e]));
+  for (const g of items){
+    const mine = mineBy.get(g.id);
+    const id = mine?.id || /^cal(t?\d+)$/.exec(g.id)?.[1] || 'G_' + g.id;
+    if (g.status === 'cancelled'){ if (mine && untouched(mine)) drop(mine); continue; }
+    if (!g.start || (!mine && done[id])) continue; // done without an event: deleted here, not sent yet
+    const next = fromGoogle(g, id, mine), body = JSON.stringify(toGoogle(next));
+    if (!mine) events.push(next);
+    else if (untouched(mine) && body !== done[id]){
+      if (mine.date !== next.date || mine.time !== next.time) delete mine.notified;
+      Object.assign(mine, next);
+    } else continue;
+    done[id] = body; changed = true;
+  }
+  // gone from Google without a trace: only for events that came from there
+  const seen = new Set(items.map(g => g.id));
+  const first = iso(new Date(+from + 86400000)), last = iso(new Date(+to - 86400000));
+  for (const e of [...events]) if (e.id.startsWith('G_') && !seen.has(googleId(e.id)) && e.date >= first && e.date <= last && untouched(e)) drop(e);
+
+  if (!changed) return;
+  localStorage.setItem(GSYNC, JSON.stringify(done)); // before persist, so nothing is sent back
+  persist(); render();
 }
 
 // what still has to be sent
@@ -1185,16 +1248,18 @@ function pending(){
 
 function showGoogle(){
   const connected = !!sent(), {put, gone} = pending(), waiting = put.length + gone.length;
-  $('gcal').hidden = !GOOGLE_CLIENT_ID || $('add').hidden || (connected && (!waiting || live()));
+  $('gcal').hidden = !GOOGLE_CLIENT_ID || $('add').hidden || (connected && live());
   if (connected || !$('gcal').hidden) loadGoogle();
-  $('gcal').textContent = connected ? `🔄 לעדכן את היומן של גוגל (${waiting})` : '📅 חיבור ליומן של גוגל';
+  $('gcal').textContent = !connected ? '📅 חיבור ליומן של גוגל' : waiting ? `🔄 לסנכרן עם גוגל (${waiting})` : '🔄 לסנכרן עם גוגל';
 }
 
 async function call(method, url, body){
   return fetch(url, {method, headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
 }
 
-async function sync(){
+let wantPull = false;
+async function sync(pullToo){
+  if (pullToo === true) wantPull = true;
   if (!sent() || !live()) return showGoogle();
   if (syncing){ again = true; return; }
   syncing = true;
@@ -1207,8 +1272,11 @@ async function sync(){
     };
     for (const e of put){
       const body = toGoogle(e);
-      let res = await call('POST', GAPI, body);
-      if (res.status === 409) res = await call('PUT', `${GAPI}/${body.id}`, body); // already there
+      const before = (sent() || {})[e.id];
+      let res = before ? null : await call('POST', GAPI, body);
+      if (!res || res.status === 409) res = await call('PATCH', `${GAPI}/${body.id}`, changes(body, before));
+      // an invitation or a birthday from Google may be read only
+      if (res.status === 403 && e.id.startsWith('G_')){ mark(e.id, JSON.stringify(body)); toast(`בגוגל אי אפשר לשנות את "${e.title}"`, 5000); wantPull = true; continue; }
       if (!res.ok) throw res.status;
       mark(e.id, JSON.stringify(body));
       const email = (await res.json?.().catch(() => null))?.creator?.email;
@@ -1216,9 +1284,10 @@ async function sync(){
     }
     for (const id of gone){
       const res = await call('DELETE', `${GAPI}/${googleId(id)}`);
-      if (!res.ok && res.status !== 404 && res.status !== 410) throw res.status;
+      if (!res.ok && ![403, 404, 410].includes(res.status)) throw res.status;
       mark(id);
     }
+    if (wantPull && !again){ wantPull = false; await pull(); }
   } catch (err) {
     if (err === 401){ token = null; localStorage.removeItem(GTOKEN); }
     toast('לא הצלחתי לעדכן את היומן של גוגל', 5000);
@@ -1226,6 +1295,18 @@ async function sync(){
   syncing = false;
   if (again){ again = false; return sync(); }
   showGoogle();
+}
+
+// only what was changed here, so details added in Google (place, guests, notes) stay
+function changes(body, before){
+  const old = before ? JSON.parse(before) : {};
+  const out = {status: 'confirmed'};
+  for (const key of ['summary', 'colorId', 'reminders']) if (JSON.stringify(body[key]) !== JSON.stringify(old[key])) out[key] = body[key];
+  if (JSON.stringify([body.start, body.end]) !== JSON.stringify([old.start, old.end])){
+    const clear = {date: null, dateTime: null, timeZone: null}; // all day <-> timed
+    out.start = {...clear, ...body.start}; out.end = {...clear, ...body.end};
+  }
+  return out;
 }
 
 // Google opens its own window, so this has to start from a tap
@@ -1242,7 +1323,7 @@ function connectGoogle(silent){
         localStorage.setItem(GTOKEN, JSON.stringify({token, until: tokenUntil}));
         if (!sent()) localStorage.setItem(GSYNC, '{}');
         if (!quiet) toast('מחובר ליומן של גוגל ✓'); // quiet: keep the undo arrow on screen
-        sync();
+        sync(!quiet);
       },
       error_callback: err => quiet || toast(err?.type === 'popup_failed_to_open' ? 'הדפדפן חסם את החלון של גוגל. לחץ שוב' : 'החלון של גוגל נסגר לפני שאושר', 6000)
     });
@@ -1263,10 +1344,11 @@ function loadGoogle(){
 $('title').parentElement.after($('gcal')); // at the top: nothing floats over it there
 $('gcal').onclick = connectGoogle;
 addEventListener('saved', sync);
+addEventListener('visibilitychange', () => { if (!document.hidden) sync(true); });
 addEventListener('click', e => { if (renewDue(e.target)) connectGoogle(true); }, true);
 new MutationObserver(showGoogle).observe($('add'), {attributes: true});
 showGoogle();
-sync(); // anything still waiting goes out now
+sync(true); // send what is waiting and bring what is new
 
 // ---- Voice ----
 function toast(text, ms = 4000){
