@@ -94,13 +94,11 @@ input:focus,select:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 4
 #grid.from-left{animation:fromLeft .3s ease}
 dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
 #lock{animation:rise .25s ease}
-.ripple{position:fixed;width:20px;height:20px;margin:-10px;border-radius:50%;background:var(--hot);pointer-events:none;z-index:9;animation:ripple .5s ease-out forwards}
 @keyframes pop{from{transform:scale(.6)}}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}}
 @keyframes fromRight{from{opacity:0;transform:translateX(30px)}}
 @keyframes fromLeft{from{opacity:0;transform:translateX(-30px)}}
 @keyframes sheet{from{transform:translateY(100%)}}
-@keyframes ripple{from{opacity:.5}to{opacity:0;transform:scale(5)}}
 #aiToggle{display:block;margin:24px auto 0;color:var(--muted);font-size:13px}
 #mic{position:fixed;left:18px;bottom:calc(22px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--card);border:2px solid var(--accent);font-size:24px;box-shadow:0 8px 24px #0005}
 #mic.on{background:var(--grad);animation:pulse 1s ease-in-out infinite}
@@ -275,7 +273,7 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 .task .check{width:28px;height:28px;aspect-ratio:1;border-radius:50%;overflow:hidden;line-height:0}
 .task.done .check{border:0;background:var(--grad) border-box}
 .check svg{width:17px;height:17px;stroke-width:3.2}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* opening screen: css only, so it always leaves by itself */
 #splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:26px;background:radial-gradient(circle at 50% 42%,#10233f,#0b0f17 70%);pointer-events:none;animation:splashOut .2s ease 1.25s forwards}
 #splash b{display:flex;flex-direction:column;align-items:center;font-size:clamp(44px,14vw,76px);line-height:1.12;font-weight:800}
@@ -926,15 +924,6 @@ function moveEvent(id, key){
   toastUndo(before);
 }
 
-// a small splash wherever a button is pressed
-addEventListener('pointerdown', e => {
-  const hit = e.target.closest('button, input[type=radio], input[type=checkbox]');
-  if (!hit) return;
-  const r = el('span','ripple');
-  r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px';
-  (hit.closest('dialog') || document.body).append(r);
-  r.onanimationend = () => r.remove();
-});
 $('today').onclick = () => { selected = iso(new Date()); view = new Date(); view.setDate(1); render(); };
 
 // ---- the app's own pickers, standing in for every date, time and list field ----
