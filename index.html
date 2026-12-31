@@ -130,9 +130,20 @@ dialog[open]{animation:sheet .35s cubic-bezier(.2,1.2,.4,1)}
 .sheetHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 #sheetIcon{font-size:42px;line-height:1.2}
 #sheet[open] #sheetIcon{animation:pop .45s cubic-bezier(.2,1.8,.4,1) .1s backwards}
+#emojiBtn{position:relative;background:none;padding:2px 14px;border-radius:18px;line-height:1.2}
+#emojiBtn i{position:absolute;bottom:0;left:-2px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--grad)}
+#emojiBtn i svg{width:13px;height:13px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#emojiPick{margin-bottom:10px;animation:fade .2s ease}
+#emojiPick[hidden]{display:none}
+#emojiGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-height:176px;overflow-y:auto}
+#emojiGrid button{font-size:24px;padding:5px 0;border-radius:12px;background:color-mix(in srgb,var(--bg) 60%,transparent)}
+#emojiGrid button.on{background:var(--grad)}
+.emojiFoot{display:flex;gap:6px;margin-top:6px}
+.emojiFoot input{flex:1;min-width:0}
+.emojiFoot button{flex:none;padding:0 14px;border-radius:14px;font-weight:700}
 .round{width:46px;height:46px;flex:none;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent)}
 #sheet #del{background:#e5484d;color:#fff;box-shadow:0 6px 18px #e5484d66}
-.sheetHead #del[hidden]{display:grid;visibility:hidden}
+.sheetHead #del[hidden]{display:grid!important;visibility:hidden}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 /* undo is just a back arrow */
 #toast.undo{left:0;right:0;width:56px;height:56px;padding:0;border-radius:50%;display:grid;place-items:center;border-color:var(--accent)}
@@ -315,8 +326,12 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
   <form id="form" method="dialog" tabindex="-1" autofocus style="outline:0">
     <div class="sheetHead">
       <button type="button" id="cancel" class="round" aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-      <span id="sheetIcon"></span>
+      <button type="button" id="emojiBtn" aria-label="החלפת אימוג'י" aria-expanded="false"><span id="sheetIcon"></span><i><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></svg></i></button>
       <button type="button" id="del" class="round" aria-label="מחיקה"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
+    </div>
+    <div id="emojiPick" hidden>
+      <div id="emojiGrid"></div>
+      <div class="emojiFoot"><input id="emojiOwn" autocomplete="off" enterkeyhint="done" placeholder="או אימוג'י מהמקלדת"><button type="button" id="emojiAuto">אוטומטי</button></div>
     </div>
     <label>מה קורה?<input name="title" required autocomplete="off" placeholder="למשל: רופא שיניים"></label>
     <div class="row">
@@ -358,18 +373,43 @@ const autoColor = title => (TYPES.find(t => t[0].test(title)) || [null, '#8b8d98
 let pickedColor = false;
 
 // emoji by title, first match wins; computed when shown, so older events get one too
+// whole words only, with Hebrew prefixes (ב, ל, ה, ו, מ, ש, כ): "בים" is the sea, "חיים" is not
+const word = list => new RegExp(`(?<![א-ת])[ובלהמשכ]{0,3}(?:${list})(?![א-ת])`);
+// what is being done comes first, where it happens comes after: "צילום בתל אביב" is a camera
 const EMOJI = [
-  [/יום הולדת|יומולדת/, '🎂'], [/חתונה|אירוסין/, '💍'],
-  [/ישיב|פגיש/, '🤝'], [/סיור|לוקיי?שן/, '📍'],
-  [/ריצה/, '🏃'], [/יוגה|פילאטיס/, '🧘'], [/שחייה|בריכה/, '🏊'], [/אימון|אימונים|כושר/, '💪'],
-  [/כתיב|תסריט|לכתוב/, '✍️'], [/עריכ|לערוך/, '✂️'], [/צילום|צילומים|שוטינג/, '📸'], [/הפק/, '🎬'],
-  [/איסוף|העמסה|פריקה|הובלה|ציוד|משלוח/, '📦'], [/טיסה|שדה תעופה/, '✈️'], [/נסיעה|טסט|מוסך|רכב|אוטו/, '🚗'],
-  [/שיניים/, '🦷'], [/רופא|בדיקה|מרפאה|תור ל/, '🩺'], [/תספורת|מספרה|ספר /, '💈'],
-  [/קפה/, '☕'], [/ארוחה|ארוחת|מסעדה|אוכל|צהריים/, '🍽️'], [/מסיבה/, '🎉'], [/הופעה|הצגה/, '🎭'], [/סרט|קולנוע/, '🍿'],
-  [/שיחה|טלפון|להתקשר/, '📞'], [/תשלום|לשלם|חשבונית/, '💳'], [/קניות|סופר/, '🛒'], [/לימוד|שיעור|קורס|מבחן/, '📚'],
-  [/משפחה|אמא|אבא|סבתא|סבא/, '👨‍👩‍👦']
+  [/יום הולדת|יומולדת/, '🎂'], [/חתונה|אירוסין/, '💍'], [word('ברית|בריתה'), '👶'], [/בר מצווה|בת מצווה/, '✡️'],
+  [/ישיב|פגיש/, '🤝'], [word('ראיון'), '💼'], [/סיור|לוקיי?שן/, '🗺️'],
+  [word('ריצה|לרוץ|מרתון'), '🏃'], [/יוגה|פילאטיס|מדיטצי/, '🧘'], [/שחייה|בריכה/, '🏊'], [/כדורגל/, '⚽'], [/כדורסל/, '🏀'], [/טניס|פאדל|מטקות/, '🎾'],
+  [/גלישה|לגלוש/, '🏄'], [/אופניים|רכיבה/, '🚴'], [/אימון|אימונים|כושר/, '💪'],
+  [/נהיגה/, '🚗'], [/תסריט|לכתוב|כתיבה|כתיבת/, '✍️'], [/עריכה|עריכת|לערוך/, '✂️'], [/צילום|צילומים|לצלם|שוטינג/, '📸'], [/הפקה|הפקת|הפקות/, '🎬'],
+  [/הקלטה|להקליט|פודקאסט|אולפן/, '🎙️'], [/עיצוב|לעצב|גרפיקה/, '🎨'], [/מצגת|הצעת מחיר/, '📊'],
+  [/איסוף|העמסה|פריקה|הובלה|ציוד|משלוח|חבילה/, '📦'], [/דואר/, '📮'],
+  [/טיסה|שדה תעופה|נתב"?ג/, '✈️'], [word('רכבת'), '🚆'], [word('אוטובוס'), '🚌'], [word('מונית'), '🚕'], [word('דלק|תדלוק|לתדלק'), '⛽'],
+  [word('נסיעה|לנסוע|טסט|מוסך|רכב|אוטו|טיפול לרכב'), '🚗'],
+  [/שיניים|שיננית/, '🦷'], [/בית חולים|ניתוח/, '🏥'], [/תרופה|תרופות|בית מרקחת/, '💊'], [/חיסון/, '💉'], [/פסיכולוג|טיפול רגשי/, '🛋️'],
+  [/תספורת|מספרה|תור לספר/, '💈'],
+  [word('וטרינר|כלב|הכלב'), '🐶'], [word('חתול'), '🐱'], [/רופא|בדיקה|מרפאה|תור ל/, '🩺'],
+  [/(?<![א-ת])(?<!בית )ספר(?![א-ת])/, '💈'], [/ציפורניים|מניקור|פדיקור/, '💅'], [/עיסוי|מסאז|ספא/, '💆'],
+  [word('קפה'), '☕'], [word('פיצה'), '🍕'], [/סושי/, '🍣'], [/המבורגר/, '🍔'], [/על האש|מנגל|ברביקיו/, '🍖'], [word('בירה|בר|פאב|דרינק'), '🍻'], [word('יין'), '🍷'],
+  [/ארוחה|ארוחת|מסעדה|אוכל|צהריים/, '🍽️'], [/לבשל|בישול/, '🍳'],
+  [/מסיבה|מסיבת|חגיגה|לחגוג/, '🎉'], [/הופעה|קונצרט|פסטיבל/, '🎤'], [/הצגה|תיאטרון/, '🎭'], [word('סרט|סרטים|קולנוע'), '🍿'], [/מוזיאון|תערוכה|גלריה/, '🖼️'],
+  [/שיחה|טלפון|להתקשר|לחזור אל/, '📞'], [/זום/, '💻'], [word('מייל|אימייל'), '📧'],
+  [/תשלום|לשלם|חשבונית|חשבון|ארנונה/, '💳'], [word('בנק'), '🏦'], [word('מס|מע"?מ|רואה חשבון'), '🧾'],
+  [/קניות|סופרמרקט/, '🛒'], [word('סופר|שוק'), '🛒'], [word('קניון|בגדים'), '🛍️'], [/מתנה/, '🎁'],
+  [/לנקות|ניקיון|ספונג/, '🧹'], [/כביסה/, '🧺'], [/לתקן|תיקון|שיפוץ|טכנאי|אינסטלטור|חשמלאי/, '🔧'], [/מעבר דירה|לעבור דירה/, '🚚'],
+  [/לימוד|שיעור|קורס|הרצאה|מבחן|ללמוד|אוניברסיטה|מכללה/, '📚'], [/בית ספר|בית הספר/, '🏫'],
+  [/מילואים|צבא|בסיס/, '🪖'], [/חופשה|חופש|נופש/, '🏖️'], [/מלון|צימר/, '🏨'], [/קמפינג|לינת שטח/, '⛺'],
+  [/משפחה|אמא|אבא|סבתא|סבא/, '👨‍👩‍👦'],
+  // places
+  [word('תל אביב|ת"א|תל-אביב'), '🏙️'], [word('ירושלים'), '🕌'], [word('אילת'), '🐠'], [word('חיפה|אשדוד|נמל'), '⚓'], [word('יפו'), '🕰️'],
+  [word('ים המלח'), '🏜️'], [word('ים|חוף|הרצליה|נתניה|אשקלון|בת ים|קיסריה'), '🌊'], [word('כנרת|טבריה'), '🚤'], [word('ים המלח|מדבר|נגב|מצפה רמון|באר שבע|ערבה'), '🏜️'],
+  [word('גולן|גליל|חרמון|צפון|צפת|הר'), '⛰️'], [word('יער|פארק|טיול|לטייל'), '🌳'], [word('ראשון לציון|רמת גן|גבעתיים|פתח תקווה|חולון|רעננה|כפר סבא|הוד השרון|רחובות|מודיעין'), '🏘️'],
+  [word('לונדון'), '🇬🇧'], [word('פריז|צרפת'), '🇫🇷'], [word('רומא|איטליה'), '🇮🇹'], [word('יוון|אתונה'), '🇬🇷'], [word('ניו יורק|ארה"?ב|אמריקה'), '🇺🇸'],
+  [word('תאילנד'), '🇹🇭'], [word('יפן|טוקיו'), '🇯🇵'], [word('ברלין|גרמניה'), '🇩🇪'], [word('ספרד|ברצלונה|מדריד'), '🇪🇸'], [word('קפריסין'), '🇨🇾'],
+  [word('חו"?ל'), '🌍'], [word('בית'), '🏠'], [word('משרד|עבודה'), '💼']
 ];
 const emojiFor = title => (EMOJI.find(t => t[0].test(title)) || [null, '📌'])[1];
+const emojiOf = x => x.emoji || emojiFor(x.title); // one chosen by hand wins
 const KEY = 'calendar.events';
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,'0');
@@ -429,7 +469,7 @@ function render(){
     b.dataset.id = e.id;
     const bar = el('span','bar'); bar.style.background = e.color;
     const text = el('span');
-    text.append(el('b',null,emojiFor(e.title) + ' ' + e.title), el('small',null,(e.time ? e.time + (e.till ? '–' + e.till : '') : 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
+    text.append(el('b',null,emojiOf(e) + ' ' + e.title), el('small',null,(e.time ? e.time + (e.till ? '–' + e.till : '') : 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
     b.append(bar, text);
     b.onclick = ev => openMenu(e, ev);
     return b;
@@ -459,6 +499,8 @@ function openSheet(e){
   f.end.value = e?.end || '';
   f.till.value = e?.till || '';
   pickedColor = false;
+  pickedEmoji = e?.emoji || '';
+  openEmoji(false);
   f.remind.value = e?.remind ?? '';
   f.color.value = e?.color || autoColor('');
   $('del').hidden = !e || !!e.draft;
@@ -467,10 +509,34 @@ function openSheet(e){
   syncPickers();
   $('sheet').showModal();
 }
+// the pencil: pick an emoji by hand, or go back to the automatic one
+let pickedEmoji = '';
+const CHOICES = '📌 📸 🎬 ✂️ ✍️ 🎙️ 🎨 🤝 💼 💻 📞 📧 💳 🧾 🏦 🛒 🛍️ 🎁 📦 🚗 ✈️ 🚆 🏙️ 🏠 🌊 🏜️ ⛰️ 🌳 🏖️ 🏨 🌍 🎂 💍 👶 🎉 🎤 🎭 🍿 🖼️ 🍽️ ☕ 🍕 🍣 🍻 🍷 🍖 💪 🏃 🧘 🏊 ⚽ 🏀 🎾 🚴 🏄 📚 🏫 🩺 🦷 💊 🏥 💈 💅 💆 🐶 🐱 🔧 🧹 🧺 👨‍👩‍👦 ❤️ ⭐ 🔥 ⚠️'.split(' ');
+function openEmoji(open){
+  $('emojiPick').hidden = !open;
+  $('emojiBtn').setAttribute('aria-expanded', open);
+  $('emojiOwn').value = '';
+  if (open) $('emojiGrid').replaceChildren(...CHOICES.map(c => {
+    const b = el('button', c === pickedEmoji ? 'on' : '', c);
+    b.type = 'button';
+    b.onclick = () => chooseEmoji(c);
+    return b;
+  }));
+}
+function chooseEmoji(c){ pickedEmoji = c; openEmoji(false); dress(); }
+$('emojiBtn').onclick = () => openEmoji($('emojiPick').hidden);
+$('emojiAuto').onclick = () => chooseEmoji('');
+// whatever the keyboard gives: keep the first emoji, ignore letters
+$('emojiOwn').oninput = () => {
+  const first = [...new Intl.Segmenter().segment($('emojiOwn').value)].map(s => s.segment).find(s => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(s));
+  if (first) chooseEmoji(first);
+};
+$('emojiOwn').onkeydown = k => { if (k.key === 'Enter'){ k.preventDefault(); k.target.blur(); } };
+
 // the emoji and the glow follow what is typed
 function dress(){
   const f = $('form').elements;
-  $('sheetIcon').textContent = f.title.value ? emojiFor(f.title.value) : '🗓️';
+  $('sheetIcon').textContent = pickedEmoji || (f.title.value ? emojiFor(f.title.value) : '🗓️');
   $('sheet').style.setProperty('--tint', f.color.value || '#0ea5e9');
 }
 function closeSheet(then){
@@ -553,7 +619,7 @@ function read(){
   return {
     id: editing?.id || String(Date.now()),
     title: f.title.value.trim(), date: f.date.value, time: f.time.value, till: f.time.value ? f.till.value : '', end: f.end.value > f.date.value ? f.end.value : '',
-    remind: f.remind.value, color: f.color.value
+    remind: f.remind.value, color: f.color.value, emoji: pickedEmoji
   };
 }
 
@@ -584,7 +650,7 @@ $('colors').addEventListener('change', () => { pickedColor = true; dress(); });
 let chosen = null;
 function openMenu(e, tap){
   chosen = e;
-  $('menuTitle').textContent = emojiFor(e.title) + ' ' + e.title;
+  $('menuTitle').textContent = emojiOf(e) + ' ' + e.title;
   $('menu').classList.remove('closing');
   const menu = $('menu');
   menu.showModal();
@@ -994,7 +1060,7 @@ function taskRow(t){
   box.onclick = ev => openMenu(t, ev);
   check.onclick = ev => { ev.stopPropagation(); toggleTask(t); };
   const text = el('span');
-  text.append(el('b', null, emojiFor(t.title) + ' ' + t.title));
+  text.append(el('b', null, emojiOf(t) + ' ' + t.title));
   if (t.date) text.append(el('small', null, taskWhen(t)));
   const size = el('button', 'size' + (SIZES[t.size] ? '' : ' none'));
   size.append(hourglass(t.size));
@@ -1557,7 +1623,7 @@ function finishTask(said){
   const found = tasks.filter(t => !t.done && names.every(n => bare(t.title).join(' ').includes(n)));
   if (!names.length || found.length !== 1){ toast(found.length > 1 ? 'יש כמה משימות כאלה. תגיד את השם המלא' : 'לא מצאתי משימה כזאת: ' + m[1], 7000); return true; }
   toggleTask(found[0]);
-  toast('בוצע: ' + emojiFor(found[0].title) + ' ' + found[0].title);
+  toast('בוצע: ' + emojiOf(found[0]) + ' ' + found[0].title);
   return true;
 }
 function heard(said){
@@ -1566,7 +1632,7 @@ function heard(said){
   if (onTasks()){
     const t = makeTask(said);
     addTask(t);
-    toast(`נוסף למשימות: ${emojiFor(t.title)} ${t.title}${t.date ? ' · ' + taskWhen(t) : ''} · לתיקון לוחצים כאן`, 6000);
+    toast(`נוסף למשימות: ${emojiOf(t)} ${t.title}${t.date ? ' · ' + taskWhen(t) : ''} · לתיקון לוחצים כאן`, 6000);
     $('toast').onclick = () => { $('toast').hidden = true; openSheet(t); };
     return;
   }
@@ -1578,7 +1644,7 @@ function heard(said){
   view = new Date(ev.date+'T00:00'); view.setDate(1);
   persist(); render();
   if (ev.remind !== '' && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
-  toast(`נוסף: ${emojiFor(ev.title)} ${ev.title} · ${short(ev.date)}${ev.time ? ' ב-' + ev.time + (ev.till ? ' עד ' + ev.till : '') : ''} · לתיקון לוחצים כאן`, 6000);
+  toast(`נוסף: ${emojiOf(ev)} ${ev.title} · ${short(ev.date)}${ev.time ? ' ב-' + ev.time + (ev.till ? ' עד ' + ev.till : '') : ''} · לתיקון לוחצים כאן`, 6000);
   $('toast').onclick = () => { $('toast').hidden = true; openSheet(ev); };
 }
 
