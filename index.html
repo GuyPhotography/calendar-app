@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>קלנדר</title>
+<title>וואלה יעיל אחי</title>
 <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -59,7 +59,7 @@ input,select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--in
 [hidden]{display:none!important}
 #lock{max-width:340px;margin:0 auto;padding:25vh 24px 0;text-align:center}
 #lock .keep{display:flex;gap:8px;align-items:center;justify-content:center;margin:12px 0}
-#lock .keep input{width:auto;margin:0}
+#lock .keep input{width:42px;flex:none;margin:0}
 #lock button{width:100%;background:var(--accent);color:#fff;font-weight:700;border-radius:14px;padding:13px}
 #lockMsg{color:#e5484d;min-height:22px}
 #logout,#fingerToggle{display:block;margin:20px auto 0;color:var(--muted);font-size:13px}
@@ -276,13 +276,21 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 .task.done .check{border:0;background:var(--grad) border-box}
 .check svg{width:17px;height:17px;stroke-width:3.2}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ripple{display:none}}
+/* opening screen: css only, so it always leaves by itself */
+#splash{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:radial-gradient(circle at 50% 42%,#10233f,#0b0f17 70%);pointer-events:none;animation:splashOut .4s ease 1.3s forwards}
+#splash b{display:flex;flex-direction:column;align-items:center;font-size:clamp(56px,19vw,108px);line-height:1.12;font-weight:800}
+#splash span{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;animation:splashWord .55s cubic-bezier(.2,1.7,.4,1) backwards}
+#splash span:nth-child(2){animation-delay:.14s}#splash span:nth-child(3){animation-delay:.28s}
+@keyframes splashWord{from{opacity:0;transform:translateY(40px) scale(.4) rotate(-10deg)}}
+@keyframes splashOut{to{opacity:0;transform:scale(1.15);visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#splash{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
 </head>
 <body>
-<form id="lock" hidden>
-  <h1>קלנדר</h1>
+<div id="splash" aria-hidden="true"><b><span>וואלה</span><span>יעיל</span><span>אחי</span></b></div><form id="lock" hidden>
+  <h1>וואלה יעיל אחי</h1>
   <label>סיסמה<input id="pw" type="password" required autocomplete="current-password"></label>
   <label class="keep"><input id="keep" type="checkbox" checked> זכור אותי במכשיר הזה</label>
   <button>כניסה</button>
@@ -1306,8 +1314,8 @@ $('fingerToggle').onclick = async () => {
     try {
       const cred = await navigator.credentials.create({publicKey:{
         challenge: random(),
-        rp: {name:'קלנדר'},
-        user: {id: random(), name:'calendar', displayName:'קלנדר'},
+        rp: {name:'וואלה יעיל אחי'},
+        user: {id: random(), name:'calendar', displayName:'וואלה יעיל אחי'},
         pubKeyCredParams: [{type:'public-key', alg:-7}, {type:'public-key', alg:-257}],
         authenticatorSelection: {authenticatorAttachment:'platform', userVerification:'required'},
         timeout: 60000
