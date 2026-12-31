@@ -32,6 +32,13 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .dots i{width:5px;height:5px;border-radius:50%}
 h2{font-size:17px;margin:22px 4px 10px}
 .item{display:flex;width:100%;text-align:right;gap:12px;align-items:center;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:8px}
+#list .item{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.item.pressing{transform:scale(.94)!important;transition:transform .42s ease!important}
+.item.lifted{opacity:.3}
+.item.ghost{background:color-mix(in srgb,var(--accent) 22%,var(--card))}
+.splash{position:fixed;z-index:69;width:44px;height:44px;margin:-22px;border-radius:50%;border:3px solid var(--accent);pointer-events:none}
+.item.ghost{position:fixed;z-index:70;margin:0;pointer-events:none;transform:translate(-50%,-96%) scale(.68) rotate(-2deg);box-shadow:0 18px 40px #000a,0 0 0 2px var(--accent);animation:none;transition:none}
+.day.drop{background:color-mix(in srgb,var(--accent) 35%,transparent);box-shadow:inset 0 0 0 2px var(--accent);transform:scale(1.12);opacity:1}
 .bar{width:5px;align-self:stretch;border-radius:3px}
 .item b{display:block}
 .item small{color:var(--muted)}
@@ -423,6 +430,7 @@ try { events = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
 let selected = iso(new Date());
 let view = new Date(); view.setDate(1);
 let editing = null;
+let drag = null; // an event being carried to another day
 
 function persist(){
   try { localStorage.setItem(KEY, JSON.stringify(events)); }
@@ -460,6 +468,7 @@ function render(){
       const i = el('i'); i.style.background = key === selected ? '#fff' : e.color; dots.append(i);
     });
     b.append(el('span',null,d.getDate()), dots);
+    b.dataset.key = key;
     b.onclick = () => { selected = key; view = new Date(d.getFullYear(), d.getMonth(), 1); render(); };
     grid.append(b);
   }
@@ -472,9 +481,11 @@ function render(){
     text.append(el('b',null,emojiOf(e) + ' ' + e.title), el('small',null,(e.time ? e.time + (e.till ? '–' + e.till : '') : 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
     b.append(bar, text);
     b.onclick = ev => openMenu(e, ev);
+    holdToDrag(b, e);
     return b;
   });
-  $('list').replaceChildren(...(list.length ? list : [el('div','empty','אין כלום ביום הזה 🎉')]));
+  // while dragging, the pressed row has to stay in the page or the finger is lost
+  if (!drag) $('list').replaceChildren(...(list.length ? list : [el('div','empty','אין כלום ביום הזה 🎉')]));
 }
 
 COLORS.forEach(c => {
@@ -700,6 +711,150 @@ page.addEventListener('pointerup', e => {
   swipeFrom = null;
   if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) slide(dx > 0 ? 1 : -1);
 });
+
+// ---- long press on an event, carry it to a day in the grid ----
+function holdToDrag(row, event){
+  row.addEventListener('contextmenu', k => k.preventDefault());
+  row.addEventListener('dragstart', k => k.preventDefault());
+  row.addEventListener('touchmove', k => { if (drag && k.cancelable) k.preventDefault(); }, {passive: false});
+  row.addEventListener('pointerdown', down => {
+    if (down.button) return;
+    let x = down.clientX, y = down.clientY, over = null, edge = 0, edgeTimer = 0, frame = 0, gx = x, gy = y;
+    row.style.animation = 'none';
+    row.classList.add('pressing');
+    const timer = setTimeout(lift, 300);
+    function lift(){
+      swipeFrom = null;
+      row.classList.remove('pressing'); // before copying, or the copy is frozen at the pressed size
+      const box = row.getBoundingClientRect(), ghost = row.cloneNode(true);
+      ghost.classList.add('ghost');
+      ghost.style.width = box.width + 'px';
+      document.body.append(ghost);
+      drag = {ghost};
+      row.classList.remove('pressing');
+      const at = row.getBoundingClientRect();
+      row.classList.add('lifted');
+      navigator.vibrate?.(30);
+      gx = x; gy = y;
+      drag.ghost.style.left = x + 'px'; drag.ghost.style.top = y + 'px';
+      place(); follow();
+      // it peels off the list and flies up to the finger
+      ghost.animate([
+        {transform: `translate(${at.left - x}px, ${at.top - y}px) scale(1) rotate(0deg)`, boxShadow: '0 2px 6px #0004'},
+        {transform: 'translate(-50%,-50%) scale(1.1) rotate(0deg)', boxShadow: '0 30px 60px #000c', offset: .35},
+        {transform: 'translate(-50%,-118%) scale(.86) rotate(-9deg)', offset: .7},
+        {transform: 'translate(-50%,-96%) scale(.78) rotate(-2deg)'}
+      ], {duration: 520, easing: 'cubic-bezier(.3,.8,.3,1)'});
+    }
+    // the row floats above the finger, so the day under the finger stays visible
+    function place(){
+      const day = document.elementFromPoint(x, y)?.closest('#grid .day') || null;
+      if (day !== over){ over?.classList.remove('drop'); over = day; over?.classList.add('drop'); }
+      // resting on the side of the grid turns the month
+      const g = $('grid').getBoundingClientRect();
+      const side = y < g.top || y > g.bottom ? 0 : x < g.left + 26 ? 1 : x > g.right - 26 ? -1 : 0;
+      if (side !== edge){
+        edge = side; clearInterval(edgeTimer);
+        if (side) edgeTimer = setInterval(() => { slide(side); over = null; }, 800);
+      }
+    }
+    // the card trails the finger like it has weight, and leans into the movement
+    function follow(){
+      if (!drag) return;
+      gx += (x - gx) * .22; gy += (y - gy) * .22;
+      const half = Math.min(row.offsetWidth * .4, innerWidth / 2); // stays on screen
+      drag.ghost.style.left = Math.max(half, Math.min(innerWidth - half, gx)) + 'px'; drag.ghost.style.top = gy + 'px';
+      drag.ghost.style.rotate = Math.max(-16, Math.min(16, (x - gx) * .22)) + 'deg';
+      frame = requestAnimationFrame(follow);
+    }
+    function move(k){
+      if (k.pointerId !== down.pointerId) return;
+      if (!drag){
+        const far = Math.hypot(k.clientX - x, k.clientY - y);
+        if (down.pointerType === 'mouse'){ // a mouse just drags, no holding needed
+          if (far > 6){ clearTimeout(timer); x = k.clientX; y = k.clientY; lift(); }
+        } else if (far > 14) stop(); // a scroll or a swipe
+        return;
+      }
+      x = k.clientX; y = k.clientY; place();
+    }
+    function stop(){
+      clearTimeout(timer); clearInterval(edgeTimer); cancelAnimationFrame(frame);
+      row.classList.remove('pressing');
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', cancel);
+    }
+    function end(){
+      drag.ghost.remove(); drag = null;
+      row.classList.remove('lifted');
+      over?.classList.remove('drop');
+    }
+    function cancel(k){ if (k.pointerId !== down.pointerId) return; stop(); if (drag){ end(); render(); } }
+    function up(k){
+      if (k.pointerId !== down.pointerId) return;
+      stop();
+      if (!drag) return;
+      const key = over?.dataset.key, target = over, ghost = drag.ghost;
+      drag = null;
+      target?.classList.remove('drop');
+      // the release must not also count as a tap on the row or the day
+      const swallow = c => { c.stopPropagation(); c.preventDefault(); };
+      addEventListener('click', swallow, {capture: true, once: true});
+      setTimeout(() => removeEventListener('click', swallow, {capture: true}), 80);
+      const moving = key && key !== event.date;
+      fall(ghost, (moving ? target : row).getBoundingClientRect(), moving, () => {
+        row.classList.remove('lifted');
+        if (moving){ moveEvent(event.id, key); land(key); } else render();
+      });
+    }
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', cancel);
+  });
+}
+// let go: it drops into the day (or slides back to its place in the list)
+function fall(ghost, to, into, then){
+  const cx = to.left + to.width / 2, cy = to.top + to.height / 2;
+  ghost.style.rotate = '0deg';
+  const from = {left: ghost.style.left, top: ghost.style.top, transform: 'translate(-50%,-96%) scale(.78) rotate(-2deg)', opacity: 1};
+  const spot = {left: cx + 'px', top: cy + 'px'};
+  const frames = into ? [
+    from,
+    {...spot, transform: 'translate(-50%,-50%) scale(.3) rotate(4deg)', opacity: 1, offset: .65},
+    {...spot, transform: 'translate(-50%,-50%) scale(.05) rotate(0deg)', opacity: .2}
+  ] : [from, {...spot, transform: 'translate(-50%,-50%) scale(1) rotate(0deg)', opacity: 1}];
+  const time = into ? 220 : 300; // quick: the day should react the moment it is dropped
+  ghost.animate(frames, {duration: time, easing: 'ease-out', fill: 'forwards'});
+  setTimeout(() => { ghost.remove(); then(); }, time); // a timer, so a hidden page finishes too
+}
+// the day swallows it: a squash, a bounce and a ring
+function land(key){
+  const day = document.querySelector(`#grid .day[data-key="${key}"]`);
+  if (!day) return;
+  navigator.vibrate?.([15, 40, 25]);
+  day.animate([{transform: 'scale(.7)'}, {transform: 'scale(1.45)', offset: .35}, {transform: 'scale(.9)', offset: .65}, {transform: 'scale(1.07)', offset: .84}, {transform: 'scale(1)'}], {duration: 450});
+  const at = day.getBoundingClientRect(), ring = el('span', 'splash');
+  ring.style.left = at.left + at.width / 2 + 'px'; ring.style.top = at.top + at.height / 2 + 'px';
+  document.body.append(ring);
+  ring.animate([{transform: 'scale(.6)', opacity: 1}, {transform: 'scale(2.4)', opacity: 0}], {duration: 550, easing: 'ease-out', fill: 'forwards'});
+  setTimeout(() => ring.remove(), 560);
+}
+function moveEvent(id, key){
+  const event = events.find(x => x.id === id);
+  if (!event) return render();
+  const before = JSON.stringify(events);
+  if (event.end){ // a few days stay a few days
+    const days = Math.round((new Date(event.end + 'T00:00') - new Date(event.date + 'T00:00')) / 86400000);
+    event.end = addDays(key, days);
+  }
+  event.date = key; delete event.notified;
+  selected = key; view = new Date(key + 'T00:00'); view.setDate(1);
+  // the release is a tap Google accepts for renewing its hour
+  if (!live() && sent() && window.google?.accounts) connectGoogle(true);
+  persist(); render();
+  toastUndo(before);
+}
 
 // a small splash wherever a button is pressed
 addEventListener('pointerdown', e => {
