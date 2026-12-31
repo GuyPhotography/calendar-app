@@ -1411,7 +1411,11 @@ showFinger();
 const remembered = sessionStorage.getItem(AUTH) === HASH ||
   (!localStorage.getItem(FINGER) && localStorage.getItem(AUTH) === HASH);
 unlocked(remembered);
-if (!remembered && localStorage.getItem(FINGER)) fingerLogin();
+if (!remembered && localStorage.getItem(FINGER)) {
+  // let the opening screen finish first; on a refresh there is none, so ask at once
+  const intro = document.getElementById('splash')?.getAnimations().find(a => a.animationName === 'splashOut');
+  if (intro) intro.finished.then(fingerLogin, fingerLogin); else fingerLogin();
+}
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
 
