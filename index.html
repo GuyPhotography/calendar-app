@@ -1205,6 +1205,7 @@ function saveTasks(){
   try { localStorage.setItem(TASKS, JSON.stringify(tasks)); }
   catch { alert('לא הצלחתי לשמור בדפדפן הזה'); }
   renderTasks();
+  dispatchEvent(new Event('saved'));
 }
 // a finished task stays for a day and then goes
 function purgeDone(){
@@ -1444,7 +1445,7 @@ try { const s = JSON.parse(localStorage.getItem(GTOKEN)); if (Date.now() < s.unt
 const live = () => !!token && Date.now() < tokenUntil;
 // taps that change an event: when the hour is over, they also renew the pass
 function renewDue(target){
-  return !live() && !!target?.closest?.('.actions .save, #del, #menuDel, #toast.undo') && !!sent() && !!window.google?.accounts && $('todos').hidden;
+  return !live() && !!target?.closest?.('.actions .save, #del, #menuDel, #toast.undo') && !!sent() && !!window.google?.accounts;
 }
 
 const sent = () => { try { return JSON.parse(localStorage.getItem(GSYNC)); } catch { return null; } };
@@ -1509,6 +1510,7 @@ async function pull(){
     const mine = mineBy.get(g.id);
     const id = mine?.id || /^cal(t?\d+)$/.exec(g.id)?.[1] || 'G_' + g.id;
     if (g.status === 'cancelled'){ if (mine && untouched(mine)) drop(mine); continue; }
+    if (g.extendedProperties?.private?.wy) continue; // a task's reminder, not an event
     if (!g.start || (!mine && done[id])) continue; // done without an event: deleted here, not sent yet
     const next = fromGoogle(g, id, mine), body = JSON.stringify(toGoogle(next));
     if (!mine) events.push(next);
@@ -1541,6 +1543,99 @@ function showGoogle(){
   $('gcal').hidden = !GOOGLE_CLIENT_ID || $('add').hidden || (connected && live());
   if (connected || !$('gcal').hidden) loadGoogle();
   $('gcal').textContent = !connected ? '📅 חיבור ליומן של גוגל' : waiting ? `🔄 לסנכרן עם גוגל (${waiting})` : '🔄 לסנכרן עם גוגל';
+}
+
+// ---- tasks: reminders that ring with the app closed, and a backup between devices ----
+// Google Calendar does the ringing: a task with a reminder is also an event there.
+const TASKREM = 'calendar.taskrem';
+const stored = key => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
+async function taskReminders(){
+  const was = stored(TASKREM), want = {};
+  for (const t of tasks){
+    if (t.done || !t.date || t.remind === '') continue;
+    const body = toGoogle({...t, time: t.time || '09:00', till: '', end: ''});
+    body.summary = '✅ ' + t.title;
+    body.extendedProperties = {private: {wy: 'task'}};
+    want[t.id] = body;
+  }
+  for (const [id, body] of Object.entries(want)){
+    if (was[id] === JSON.stringify(body)) continue;
+    let res = await call('POST', GAPI, body);
+    if (res.status === 409) res = await call('PATCH', `${GAPI}/${body.id}`, body);
+    if (!res.ok) throw res.status;
+    was[id] = JSON.stringify(body); localStorage.setItem(TASKREM, JSON.stringify(was));
+  }
+  for (const id of Object.keys(was).filter(id => !want[id])){
+    const res = await call('DELETE', `${GAPI}/${googleId(id)}`);
+    if (!res.ok && ![404, 410].includes(res.status)) throw res.status;
+    delete was[id]; localStorage.setItem(TASKREM, JSON.stringify(was));
+  }
+}
+
+// The backup is one quiet event far in the past (1.1.2000). It holds the tasks, and the
+// emoji and colours that Google events cannot carry. Each entry is {s: json or null if deleted, at}.
+const SNAP = 'calendar.backup', BACKUP = 'gibui0';
+function backupLocal(){
+  const out = {};
+  for (const t of tasks) out['t:' + t.id] = JSON.stringify(t);
+  for (const e of events){
+    const x = {};
+    if (e.emoji) x.emoji = e.emoji;
+    if (!GCOLORS[e.color]) x.color = e.color;
+    if (x.emoji || x.color) out['x:' + e.id] = JSON.stringify(x);
+  }
+  return out;
+}
+async function backup(){
+  // an undo arrow holds a snapshot; wait for it to go
+  if ($('toast').classList.contains('undo') && !$('toast').hidden) return;
+  const res = await call('GET', `${GAPI}/${BACKUP}`);
+  if (!res.ok && res.status !== 404 && res.status !== 410) throw res.status;
+  const event = res.ok ? await res.json() : null;
+  // unreadable backup: throw, so it is never written over
+  const remote = event && event.status !== 'cancelled' && event.description ? JSON.parse(event.description) : {};
+
+  const snap = stored(SNAP), mine = backupLocal(), state = {...snap}, now = Date.now();
+  const hasEvent = key => key.startsWith('t:') || events.some(e => e.id === key.slice(2));
+  for (const [key, s] of Object.entries(mine))
+    if (snap[key] ? snap[key].s !== s : !remote[key]) state[key] = {s, at: now};
+  for (const key of Object.keys(snap))
+    if (snap[key].s !== null && !(key in mine) && hasEvent(key)) state[key] = {s: null, at: now};
+  for (const [key, r] of Object.entries(remote))
+    if (!state[key] || r.at > state[key].at) state[key] = r;
+
+  for (const [key, {s}] of Object.entries(state)){
+    const id = key.slice(2), value = s && JSON.parse(s);
+    if (key.startsWith('t:')){
+      const task = tasks.find(t => t.id === id);
+      if (!value) tasks = tasks.filter(t => t.id !== id);
+      else if (!task) tasks.unshift(value);
+      else if (JSON.stringify(task) !== s){ for (const k in task) delete task[k]; Object.assign(task, value); }
+    } else {
+      const ev = events.find(e => e.id === id);
+      if (!ev) continue;
+      if (value?.emoji) ev.emoji = value.emoji; else delete ev.emoji;
+      if (value?.color) ev.color = value.color;
+    }
+  }
+  // saved directly, not through persist(), so this does not start another round
+  localStorage.setItem(TASKS, JSON.stringify(tasks));
+  localStorage.setItem(KEY, JSON.stringify(events));
+  renderTasks(); render();
+
+  const after = backupLocal();
+  for (const key of Object.keys(state)){
+    if (after[key]) state[key] = {s: after[key], at: state[key].at};
+    if (state[key].s === null && now - state[key].at > 30 * 864e5) delete state[key];
+  }
+  const text = JSON.stringify(state);
+  if (text !== JSON.stringify(remote)){
+    const body = {status: 'confirmed', summary: 'גיבוי · וואלה יעיל אחי (לא למחוק)', description: text,
+      start: {date: '2000-01-01'}, end: {date: '2000-01-02'}, transparency: 'transparent', reminders: {useDefault: false}};
+    const saved = event ? await call('PATCH', `${GAPI}/${BACKUP}`, body) : await call('POST', GAPI, {id: BACKUP, ...body});
+    if (!saved.ok) throw saved.status;
+  }
+  localStorage.setItem(SNAP, text);
 }
 
 async function call(method, url, body){
@@ -1578,6 +1673,7 @@ async function sync(pullToo){
       mark(id);
     }
     if (wantPull && !again){ wantPull = false; await pull(); }
+    if (!again){ await backup(); await taskReminders(); }
   } catch (err) {
     if (err === 401){ token = null; localStorage.removeItem(GTOKEN); }
     toast('לא הצלחתי לעדכן את היומן של גוגל', 5000);
