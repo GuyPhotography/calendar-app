@@ -274,6 +274,12 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 .task.done .check{border:0;background:var(--grad) border-box}
 .check svg{width:17px;height:17px;stroke-width:3.2}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* a soft glow along the bottom edge, slowly breathing */
+body::after{content:'';position:fixed;z-index:40;mix-blend-mode:screen;left:-20vw;right:-20vw;bottom:-30px;height:200px;pointer-events:none;background:radial-gradient(ellipse at 50% 100%,#22d3ee,transparent 68%);filter:blur(20px);opacity:.22;animation:breathe 4.5s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.31}}
+/* each event gives off a little light in its own colour */
+#list .item .bar{box-shadow:0 0 8px 1px color-mix(in srgb,var(--ev) 50%,transparent)}
+#list .item:not(.ghost){box-shadow:0 5px 18px -9px color-mix(in srgb,var(--ev) 55%,transparent);border-color:color-mix(in srgb,var(--ev) 18%,var(--line))}
 /* opening screen: css only, so it always leaves by itself */
 #splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:26px;background:radial-gradient(circle at 50% 42%,#10233f,#0b0f17 70%);pointer-events:none;animation:splashOut .2s ease 1.25s forwards}
 #splash b{display:flex;flex-direction:column;align-items:center;font-size:clamp(44px,14vw,76px);line-height:1.12;font-weight:800}
@@ -544,7 +550,7 @@ function render(){
   const list = onDay(selected).map(e => {
     const b = el('button','item');
     b.dataset.id = e.id;
-    const bar = el('span','bar'); bar.style.background = e.color;
+    const bar = el('span','bar'); bar.style.background = e.color; b.style.setProperty('--ev', e.color);
     const text = el('span');
     text.append(el('b',null,emojiOf(e) + ' ' + e.title), el('small',null,(e.time ? e.time + (e.till ? '–' + e.till : '') : 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
     b.append(bar, text);
