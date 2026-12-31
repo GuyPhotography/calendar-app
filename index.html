@@ -586,7 +586,7 @@ function openSheet(e){
   pickedColor = false;
   pickedEmoji = e?.emoji || '';
   openEmoji(false);
-  f.remind.value = e?.remind ?? '';
+  f.remind.value = e?.remind ?? '10';
   f.color.value = e?.color || autoColor('');
   $('del').hidden = !e || !!e.draft;
   $('sheet').classList.remove('closing');
@@ -1139,6 +1139,15 @@ let tasks = [];
 try { tasks = JSON.parse(localStorage.getItem(TASKS)) || []; } catch {}
 tasks.forEach(t => { t.title ??= t.text; t.date ??= ''; t.time ??= ''; t.remind ??= ''; t.color ??= autoColor(t.title); });
 const isTask = x => !!x && 'done' in x;
+// 10 minutes before is the default reminder; what was saved before that gets it once
+if (!localStorage.getItem('calendar.remind10')){
+  for (const e of [...events, ...tasks]) if (!e.remind) e.remind = '10';
+  try {
+    localStorage.setItem(KEY, JSON.stringify(events));
+    localStorage.setItem(TASKS, JSON.stringify(tasks));
+    localStorage.setItem('calendar.remind10', '1');
+  } catch {}
+}
 // an hourglass with more sand the longer the task takes
 const SIZES = {1: 'קצר', 2: 'בינוני', 3: 'ארוך'};
 const SAND = {
@@ -1183,7 +1192,7 @@ function makeTask(said, now = new Date()){
   const {hasDate, rest, ...p} = parseSpeech(text, now);
   if (day) p.date = day;
   else if (!hasDate && !p.time && p.remind === '') p.date = '';
-  return {id: 't' + Date.now(), ...p, color: autoColor(p.title), size, done: false};
+  return {id: 't' + Date.now(), ...p, remind: p.remind || '10', color: autoColor(p.title), size, done: false};
 }
 function addTask(t){
   tasks.unshift(t);
@@ -1443,9 +1452,14 @@ let token = null, tokenUntil = 0, tokenClient = null, syncing = false, again = f
 const GTOKEN = 'calendar.gtoken', GHINT = 'calendar.ghint';
 try { const s = JSON.parse(localStorage.getItem(GTOKEN)); if (Date.now() < s.until) { token = s.token; tokenUntil = s.until; } } catch {}
 const live = () => !!token && Date.now() < tokenUntil;
-// taps that change an event: when the hour is over, they also renew the pass
+// When the hour is over, the next tap renews the pass by itself (Google needs a tap to open
+// its window). Not on the mic or a text field: the window would take the recording or keyboard.
+let renewAt = 0, renewFailed = false;
 function renewDue(target){
-  return !live() && !!target?.closest?.('.actions .save, #del, #menuDel, #toast.undo') && !!sent() && !!window.google?.accounts;
+  if (live() || !sent() || !window.google?.accounts || !$('lock').hidden) return false;
+  if (!target?.closest || target.closest('#mic, #gcal, input, textarea, select')) return false;
+  // a tap that changes something always tries; other taps wait a few minutes between tries
+  return !!target.closest('.actions .save, #del, #menuDel, #toast.undo') || Date.now() - renewAt > 180000;
 }
 
 const sent = () => { try { return JSON.parse(localStorage.getItem(GSYNC)); } catch { return null; } };
@@ -1513,7 +1527,8 @@ async function pull(){
     if (g.extendedProperties?.private?.wy) continue; // a task's reminder, not an event
     if (!g.start || (!mine && done[id])) continue; // done without an event: deleted here, not sent yet
     const next = fromGoogle(g, id, mine), body = JSON.stringify(toGoogle(next));
-    if (!mine) events.push(next);
+    if (!mine && !next.remind){ events.push({...next, remind: '10'}); again = true; }
+    else if (!mine) events.push(next);
     else if (untouched(mine) && body !== done[id]){
       if (mine.date !== next.date || mine.time !== next.time) delete mine.notified;
       Object.assign(mine, next);
@@ -1540,7 +1555,7 @@ function pending(){
 
 function showGoogle(){
   const connected = !!sent(), {put, gone} = pending(), waiting = put.length + gone.length;
-  $('gcal').hidden = !GOOGLE_CLIENT_ID || $('add').hidden || (connected && live());
+  $('gcal').hidden = !GOOGLE_CLIENT_ID || $('add').hidden || (connected && (live() || !renewFailed));
   if (connected || !$('gcal').hidden) loadGoogle();
   $('gcal').textContent = !connected ? '📅 חיבור ליומן של גוגל' : waiting ? `🔄 לסנכרן עם גוגל (${waiting})` : '🔄 לסנכרן עם גוגל';
 }
@@ -1661,7 +1676,7 @@ async function sync(pullToo){
       let res = before ? null : await call('POST', GAPI, body);
       if (!res || res.status === 409) res = await call('PATCH', `${GAPI}/${body.id}`, changes(body, before));
       // an invitation or a birthday from Google may be read only
-      if (res.status === 403 && e.id.startsWith('G_')){ mark(e.id, JSON.stringify(body)); toast(`בגוגל אי אפשר לשנות את "${e.title}"`, 5000); wantPull = true; continue; }
+      if ((res.status === 403 || res.status === 400) && e.id.startsWith('G_')){ const more = Object.keys(changes(body, before)).some(k => k !== 'status' && k !== 'reminders'); mark(e.id, JSON.stringify(body)); if (more) toast(`בגוגל אי אפשר לשנות את "${e.title}"`, 5000); wantPull = true; continue; }
       if (!res.ok) throw res.status;
       mark(e.id, JSON.stringify(body));
       const email = (await res.json?.().catch(() => null))?.creator?.email;
@@ -1704,14 +1719,16 @@ function connectGoogle(silent){
       scope: 'https://www.googleapis.com/auth/calendar.events',
       login_hint: localStorage.getItem(GHINT) || undefined,
       callback: r => {
+        if (!r.access_token){ renewFailed = true; showGoogle(); }
         if (!r.access_token) return quiet || toast('החיבור לגוגל לא אושר');
+        renewFailed = false;
         token = r.access_token; tokenUntil = Date.now() + (r.expires_in - 60) * 1000;
         localStorage.setItem(GTOKEN, JSON.stringify({token, until: tokenUntil}));
         if (!sent()) localStorage.setItem(GSYNC, '{}');
         if (!quiet) toast('מחובר ליומן של גוגל ✓'); // quiet: keep the undo arrow on screen
-        sync(!quiet);
+        sync(true);
       },
-      error_callback: err => quiet || toast(err?.type === 'popup_failed_to_open' ? 'הדפדפן חסם את החלון של גוגל. לחץ שוב' : 'החלון של גוגל נסגר לפני שאושר', 6000)
+      error_callback: err => (renewFailed = true, showGoogle(), quiet) || toast(err?.type === 'popup_failed_to_open' ? 'הדפדפן חסם את החלון של גוגל. לחץ שוב' : 'החלון של גוגל נסגר לפני שאושר', 6000)
     });
     tokenClient.requestAccessToken({prompt: ''});
   };
@@ -1731,7 +1748,7 @@ $('title').parentElement.after($('gcal')); // at the top: nothing floats over it
 $('gcal').onclick = connectGoogle;
 addEventListener('saved', sync);
 addEventListener('visibilitychange', () => { if (!document.hidden) sync(true); });
-addEventListener('click', e => { if (renewDue(e.target)) connectGoogle(true); }, true);
+addEventListener('click', e => { if (renewDue(e.target)){ renewAt = Date.now(); connectGoogle(true); } }, true);
 new MutationObserver(showGoogle).observe($('add'), {attributes: true});
 showGoogle();
 sync(true); // send what is waiting and bring what is new
@@ -1957,7 +1974,7 @@ function heard(said){
     return;
   }
   const {hasDate, rest, ...parsed} = parseSpeech(said);
-  const ev = {id: String(Date.now()), ...parsed};
+  const ev = {id: String(Date.now()), ...parsed, remind: parsed.remind || '10'};
   ev.color = autoColor(ev.title);
   events.push(ev);
   selected = ev.date;
