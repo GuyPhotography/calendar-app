@@ -14,3 +14,9 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(clients.openWindow('./'));
 });
+// a reminder pushed by the server, also when the app is closed
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(m.title || 'וואלה יעיל אחי', {body: m.body || '', tag: m.tag, icon: 'icon-192.png', dir: 'rtl', lang: 'he', vibrate: [200, 100, 200]}));
+});

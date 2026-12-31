@@ -1314,7 +1314,51 @@ function showTab(todo){
 $('tabCal').onclick = () => showTab(false);
 $('tabTodo').onclick = () => showTab(true);
 renderTasks();
-// In-app reminders: they fire only while the app is open (a closed app needs a push server)
+// ---- notifications with the app closed: the reminder server pushes them ----
+const PUSH_URL = 'https://walla-push.guyrdt1.workers.dev';
+const PUSHED = 'calendar.push', PUSHTEST = 'calendar.pushtest';
+let pushTimer = 0, pushWarned = false;
+function upcoming(now = Date.now()){
+  return [...events, ...tasks.filter(t => t.date && !t.done)].filter(e => e.remind !== '')
+    .map(e => ({id: e.id, at: new Date(`${e.date}T${e.time || '09:00'}`).getTime() - e.remind*60000,
+      title: emojiOf(e) + ' ' + e.title, body: e.time ? 'בשעה ' + e.time : 'היום'}))
+    .filter(i => i.at > now - 3600000).sort((a, b) => a.at - b.at).slice(0, 200);
+}
+async function pushSync(){
+  if (!('PushManager' in window) || !('serviceWorker' in navigator) || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const post = (path, data) => fetch(PUSH_URL + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub){
+      const {key} = await (await fetch(PUSH_URL + '/key')).json();
+      const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: raw});
+    }
+    const items = upcoming();
+    // sent only when something changed, and once a day in any case
+    const state = JSON.stringify([sub.endpoint, iso(new Date()), items]);
+    if (localStorage.getItem(PUSHED) !== state){
+      const res = await post('/sync', {sub, items});
+      if (!res.ok) throw res.status;
+      localStorage.setItem(PUSHED, state);
+    }
+    if (localStorage.getItem(PUSHTEST) !== sub.endpoint){ // one hello, the first time
+      const res = await post('/test', {sub});
+      if (!res.ok) throw res.status;
+      localStorage.setItem(PUSHTEST, sub.endpoint);
+    }
+  } catch (err) {
+    if (!pushWarned){ pushWarned = true; toast('לא הצלחתי להפעיל התראות (' + (err?.name || err) + ')', 6000); }
+  }
+}
+const pushSoon = () => { clearTimeout(pushTimer); pushTimer = setTimeout(pushSync, 800); };
+addEventListener('saved', pushSoon);
+addEventListener('visibilitychange', pushSoon);
+addEventListener('load', pushSoon);
+navigator.permissions?.query({name: 'notifications'}).then(p => p.onchange = pushSoon).catch(() => {});
+
+// In-app reminders: the same notifications while the app is open
 async function checkReminders(){
   if (!$('lock').hidden || !('Notification' in window)|| Notification.permission !== 'granted') return;
   const now = Date.now();
@@ -1323,7 +1367,7 @@ async function checkReminders(){
     const at = new Date(`${e.date}T${e.time || '09:00'}`).getTime() - e.remind*60000;
     if (now >= at && now - at < 3600000){
       e.notified = true; if (isTask(e)) saveTasks(); else persist();
-      const opts = { body: e.time || 'היום', icon: 'icon-192.png' };
+      const opts = { body: e.time || 'היום', icon: 'icon-192.png', tag: e.id };
       const reg = await navigator.serviceWorker?.getRegistration();
       if (reg) reg.showNotification(e.title, opts); else new Notification(e.title, opts);
     }
@@ -1688,7 +1732,7 @@ async function sync(pullToo){
       mark(id);
     }
     if (wantPull && !again){ wantPull = false; await pull(); }
-    if (!again){ await backup(); await taskReminders(); }
+    if (!again){ await backup(); await taskReminders(); pushSoon(); }
   } catch (err) {
     if (err === 401){ token = null; localStorage.removeItem(GTOKEN); }
     toast('לא הצלחתי לעדכן את היומן של גוגל', 5000);
