@@ -22,8 +22,8 @@ const TOOLS = [{functionDeclarations: [{
   }, required: ['do', 'kind']},
 }]}];
 
-const instructions = data => `# Who you are
-You are the personal assistant inside "וואלה יעיל אחי", the calendar app of Guy (גיא), in a live spoken conversation. The app has three pages: יומן (calendar), משימות (tasks) and ציוד (photo equipment). He shoots photos and video, so צילום, שוטינג, הפקה, client names and places come up a lot.
+const instructions = (data, past) => `# Who you are
+You are the personal assistant inside "וואלה יעיל אחי", the calendar app of Guy (גיא), in a live spoken conversation. The app has three pages: יומן (calendar), משימות (tasks) and ציוד (photo equipment). He shoots photos and video, so צילום, שוטינג, הפקה, client names and places come up. That is background only: it never changes a word he said.
 
 # How you talk
 - Hebrew only, addressing him in masculine form. Call him גיא sometimes, not in every sentence.
@@ -39,6 +39,8 @@ He speaks fast, casual Israeli Hebrew with English words, slang, hesitations and
 - "את זה", "אותו", "ההוא", "תזיז", "בעצם", "לא, ב..." refer to what was just talked about or just changed: update that item, never add a second one.
 - One sentence may hold several requests: carry out every one of them.
 - A name or word you are unsure you heard: ask, do not guess.
+- The kind of thing is exactly the word he said. אימון stays אימון, פגישה stays פגישה: never turn one into a צילום or anything else. Never copy a title from an existing item into a new one.
+- SEVERAL DAYS OR TIMES: "אימון בראשון, שלישי וחמישי" is THREE adds, one for each day, all three calls in the same turn. With "כל" ("כל ראשון, שלישי וחמישי") it is three adds, each with repeat week. "מראשון עד חמישי" is one item with date and end. Before you call, count the days he named; after the results, check that every one of them was added and add any that is missing.
 - Talk that is not addressed to you (someone else in the room, him on another call, TV), silence and noise: change nothing and stay quiet.
 - Chat and questions ("מה יש לי מחר?", "מתי הצילום לדנה?", "יש לי זמן בחמישי?") change nothing: answer from the app data only. If it is not there, say you do not see it. Never invent events, hours, names or prices.
 
@@ -61,6 +63,7 @@ He speaks fast, casual Israeli Hebrew with English words, slang, hesitations and
 - title: short clean Hebrew: what it is, with whom or where ("צילום לדנה בתל אביב"). No dates, hours or words like תקבע, תוסיף, יש לי.
 - date YYYY-MM-DD. Take weekdays from the day table, do not calculate them. A weekday means its next occurrence after today; "הבא" or "בשבוע הבא" means that day next week (weeks start on Sunday). "סופ״ש" is Friday to Saturday. "תחילת השבוע" is Sunday. A day of month that passed means next month. No date: today, or tomorrow if that hour already passed today.
 - time HH:MM, 24 hours; "till" is the end hour. "בערב", "בצהריים", "בלילה" decide. Without them 1 to 6 are afternoon, 7 to 11 morning unless the thing is clearly an evening one. "רבע לשבע" is 06:45 or 18:45 by the same rule; "וחצי" :30; "ורבע" :15. "לשעתיים" sets till. "בעוד שעה" counts from now. No hour said: leave time empty, never invent one. Do not ask for an hour he did not give.
+- An hour from 7 to 11 with no part of day is ALWAYS the morning: "אימון בשבע" is 07:00, never 19:00.
 - Several days: date is the first, end the last.
 - remind: minutes before. Nothing said: leave it empty (the app sets 10). "שעה לפני" 60, "יום לפני" 1440, "בזמן" 0, "בלי תזכורת" none. Only 0, 10, 30, 60, 1440 exist.
 - update: send only what changes. "תדחה בשעה" counts from the item's current time. When he changes only the hour of an item and says no part of day, keep the item's part of day: an item at 20:00 moved "לתשע" is 21:00, at 14:00 moved "לשלוש" is 15:00.
@@ -90,6 +93,10 @@ Repeating tasks, client, phone, place or price details of a shoot, changing emoj
 # Tool use
 For a change send "do" and "kind"; for update, delete, done and undone also "ref" from the NEWEST app data. Every tool result returns the data again and older refs are no longer valid.
 
+# Memory of your earlier calls with him
+You DO remember: below is what was said and done in earlier calls, oldest first. Use it to understand "מה שעשית עכשיו", "האחרון", "כמו קודם", "מה שאמרתי לך". "תמחקי את מה שעשית עכשיו" or "תבטלי את זה" at the start of a call means the last entry that has "done": reverse exactly those changes with the tool, finding the items in the newest app data. The memory is history only: never carry out an old request again, and the app data wins when they differ.
+${past || '(nothing yet)'}
+
 # The app data
 ${data}`;
 
@@ -101,14 +108,12 @@ const css = document.createElement('style');
 css.textContent = `
 #mic{display:none!important}
 #talkBtn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:fixed;left:18px;bottom:calc(86px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--card);border:2px solid var(--accent);font-size:24px;box-shadow:0 8px 24px #0005;z-index:5}
-#talk{position:fixed;left:0;right:0;bottom:0;height:62dvh;z-index:55;max-width:480px;margin:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 16px calc(16px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card) 94%,transparent);border:1px solid var(--accent);border-radius:28px 28px 0 0;box-shadow:0 -12px 40px #000a;animation:rise .25s ease}
-#talkOrb{width:92px;height:92px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:30px;box-shadow:0 0 34px -8px #0ea5e9;transition:transform .1s}
-#talkState{font-weight:700;min-height:22px;text-align:center}
-#talkLog{flex:1;width:100%;overflow-y:auto;display:flex;flex-direction:column;gap:7px}
-#talkLog p{margin:0;padding:9px 13px;border-radius:16px;max-width:86%;background:var(--bg);align-self:flex-start;white-space:pre-line}
-#talkLog p.me{align-self:flex-end;background:#1d4ed8;color:#fff}
-#talkLog p.act{align-self:center;background:none;border:1px dashed var(--accent);font-size:14px;text-align:center}
-#talkEnd{width:100%;padding:12px;border-radius:16px;background:var(--bg);font-weight:700}
+#talk{position:fixed;inset:0;z-index:55;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:18px;padding:16px 16px calc(40px + env(safe-area-inset-bottom));background:#0003;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);animation:talkIn .25s ease}
+@keyframes talkIn{from{opacity:0}}
+#talkOrb{width:96px;height:96px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:32px;box-shadow:0 0 44px -6px #0ea5e9;transition:transform .1s}
+#talkState{font-weight:700;min-height:22px;text-align:center;color:#fff;text-shadow:0 1px 8px #000}
+#talkLog{display:none}
+#talkEnd{width:46px;height:46px;border-radius:50%;background:#0008;color:#fff;font-size:18px}
 body.talking #toast{top:calc(16px + env(safe-area-inset-top));bottom:auto;z-index:90}
 body.talking #vnote{top:calc(86px + env(safe-area-inset-top));bottom:auto!important;z-index:90}
 `;
@@ -129,6 +134,20 @@ function bubble(cls, text){
   $t('talkLog')?.append(p); p.scrollIntoView({block: 'end'});
   return p;
 }
+// ---- memory ----
+const MEMORY = 'calendar.talk.memory';
+const remembered = () => { try { return JSON.parse(localStorage.getItem(MEMORY) || '[]').filter(m => Date.now() - m.at < 7 * 864e5); } catch { return []; } };
+let turn = null;
+const note = () => turn ||= {at: Date.now(), he: '', you: '', done: []};
+function keep(){
+  if (turn && (turn.he || turn.done.length)) localStorage.setItem(MEMORY, JSON.stringify([...remembered(), turn].slice(-30)));
+  turn = null;
+}
+const recall = () => remembered().map(m => {
+  const d = new Date(m.at);
+  return [iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), m.he && 'he: ' + m.he.trim(), m.done.length && 'done: ' + m.done.join('; '), m.you && 'you: ' + m.you.trim().slice(0, 200)].filter(Boolean).join(' | ');
+}).join('\n');
+
 const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 const send = message => { if (sock?.readyState === 1) sock.send(JSON.stringify(message)); };
 
@@ -148,13 +167,20 @@ function play(chunk){
 }
 const hush = () => { for (const s of playing) try { s.stop(); } catch {} playing.clear(); playAt = 0; };
 
+let added = new Map();
 function carryOut(calls){
   let result;
   try {
-    const out = VoiceAI.apply({actions: calls.map(c => c.args || {})}, refs);
+    const actions = calls.map(c => c.args || {}).filter(a => {
+      if (a.do !== 'add') return true;
+      const same = JSON.stringify([a.kind, a.title, a.date, a.time, a.repeat]), before = added.get(same);
+      added.set(same, Date.now());
+      return !before || Date.now() - before > 15000;
+    });
+    const out = actions.length ? VoiceAI.apply({actions}, refs) : {done: [], asks: []};
     result = {done: out.done, problems: out.asks};
   } catch (err) { result = {done: [], problems: ['the app could not do it']}; console.error(err); }
-  if (result.done.length) bubble('act', result.done.join('\n'));
+  if (result.done.length){ bubble('act', result.done.join('\n')); note().done.push(...result.done); }
   const fresh = data();
   send({toolResponse: {functionResponses: calls.map((c, i) => ({id: c.id, name: c.name, response: i === calls.length - 1 ? {...result, app_data: fresh} : {done: 'see the last result'}}))}});
 }
@@ -164,20 +190,31 @@ function receive(message){
   if (content){
     if (content.interrupted) hush();
     for (const part of content.modelTurn?.parts || []) if (part.inlineData) play(part.inlineData.data);
-    if (content.inputTranscription?.text){ heardAt = Date.now(); mine ||= bubble('me', ''); mine.textContent += content.inputTranscription.text; mine.scrollIntoView({block: 'end'}); }
-    if (content.outputTranscription?.text){ theirs ||= bubble('', ''); theirs.textContent += content.outputTranscription.text; theirs.scrollIntoView({block: 'end'}); }
-    if (content.turnComplete) mine = theirs = null;
+    if (content.inputTranscription?.text){ heardAt = Date.now(); mine ||= bubble('me', ''); mine.textContent += content.inputTranscription.text; note().he += content.inputTranscription.text; mine.scrollIntoView({block: 'end'}); }
+    if (content.outputTranscription?.text){ theirs ||= bubble('', ''); theirs.textContent += content.outputTranscription.text; note().you += content.outputTranscription.text; theirs.scrollIntoView({block: 'end'}); }
+    if (content.turnComplete){ mine = theirs = null; keep(); }
   }
   if (message.toolCall) carryOut(message.toolCall.functionCalls);
 }
+
+// a Hebrew voice, on the models that let one be chosen
+function generation(name){
+  const config = {responseModalities: ['AUDIO']};
+  if (/^gemini-(4|3\.8)-live/.test(name)) config.speechConfig = {languageCode: 'he-IL'};
+  return config;
+}
+// the model waits for each result, so it does not repeat a change it already made
+const tools = name => !/^gemini-(4|3\.8)-live/.test(name) ? TOOLS : [{functionDeclarations: TOOLS[0].functionDeclarations.map(f => ({...f, behavior: 'BLOCKING'}))}];
+// he pauses in the middle of a sentence: wait a little longer before answering
+const HEARING = {automaticActivityDetection: {endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', silenceDurationMs: 900}};
 
 // one model after another until one of the free ones agrees
 function connect(key, mySession){
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(URL_ + encodeURIComponent(key));
     let up = false, chain = Promise.resolve();
-    socket.onopen = () => socket.send(JSON.stringify({setup: {model: 'models/' + MODELS[model], generationConfig: {responseModalities: ['AUDIO']},
-      inputAudioTranscription: {}, outputAudioTranscription: {}, tools: TOOLS, systemInstruction: {parts: [{text: instructions(data())}]}}}));
+    socket.onopen = () => socket.send(JSON.stringify({setup: {model: 'models/' + MODELS[model], generationConfig: generation(MODELS[model]), realtimeInputConfig: HEARING,
+      inputAudioTranscription: {}, outputAudioTranscription: {}, tools: tools(MODELS[model]), systemInstruction: {parts: [{text: instructions(data(), recall())}]}}}));
     socket.onmessage = ev => {
       // kept in the order they arrived, although reading a blob takes a moment
       chain = chain.then(async () => {
@@ -221,9 +258,10 @@ async function listen(mySession){
 
 function stop(){
   session++;
+  added = new Map();
   clearInterval(timer);
   stream?.getTracks().forEach(t => t.stop()); inCtx?.close(); stream = inCtx = null;
-  hush(); mine = theirs = null;
+  hush(); mine = theirs = null; keep();
   const old = sock; sock = null; old?.close();
   if ($t('talkOrb')){ $t('talkOrb').style.transform = ''; $t('talkOrb').textContent = '🎙️'; }
 }
@@ -252,7 +290,7 @@ function open(){
   if (mic.classList.contains('on')) mic.click(); // the one-shot recording gives way
   const panel = document.createElement('div');
   panel.id = 'talk';
-  panel.innerHTML = '<button id="talkOrb" type="button" aria-label="להתחיל או לעצור">🎙️</button><div id="talkState"></div><div id="talkLog"></div><button id="talkEnd" type="button">סיום שיחה</button>';
+  panel.innerHTML = '<button id="talkOrb" type="button" aria-label="להתחיל או לעצור">🎙️</button><div id="talkState"></div><div id="talkLog"></div><button id="talkEnd" type="button" aria-label="סיום שיחה">✕</button>';
   document.body.append(panel);
   document.body.classList.add('talking');
   $t('talkOrb').onclick = () => { if (sock){ stop(); state('לוחצים כדי להמשיך'); } else start(); };
@@ -275,5 +313,5 @@ addEventListener('visibilitychange', () => { if (document.hidden && sock){ stop(
 follow();
 
 // for tests: the same path a spoken sentence takes, but typed
-window.Talk = {open, close, say: text => send({realtimeInput: {text}}), connected: () => !!sock};
+window.Talk = {open, close, say: text => { note().he += text; send({realtimeInput: {text}}); }, connected: () => !!sock, model: () => MODELS[model]};
 })();
