@@ -68,8 +68,9 @@ input,select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--in
 /* look */
 :root{--accent:#1d4ed8;--hot:#0ea5e9;--grad:linear-gradient(135deg,#1d4ed8,#0ea5e9 60%,#22d3ee)}
 body{font-family:Rubik,system-ui,sans-serif;min-height:100vh;
-  background:radial-gradient(420px 320px at 100% 0,#1d4ed838,transparent),radial-gradient(380px 320px at 0 35%,#0ea5e92e,transparent),radial-gradient(420px 360px at 70% 100%,#22d3ee26,transparent),var(--bg);
-  background-attachment:fixed}
+  background:var(--bg)}
+body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(420px 320px at 100% 0,#1d4ed838,transparent),radial-gradient(380px 320px at 0 35%,#0ea5e92e,transparent),radial-gradient(420px 360px at 70% 100%,#22d3ee26,transparent)}
 h1{font-size:32px;font-weight:800;letter-spacing:-.5px;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 h2{font-weight:700}
 .cal,.item,.nav{box-shadow:0 8px 24px #1d4ed81f;border:1px solid var(--line)}
@@ -168,7 +169,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 main{padding-bottom:180px}
 #add,#mic{bottom:calc(86px + env(safe-area-inset-bottom))}
 #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
-#tabs{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:10px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+#tabs{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:10px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 94%,transparent);border-top:1px solid var(--line)}
 #tabs button{flex:1;max-width:200px;padding:11px;border-radius:22px;color:var(--muted);font-weight:600}
 #tabs button.on{background:var(--grad);color:#fff}
 #todos{max-width:480px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px 180px;animation:rise .3s ease}
@@ -275,8 +276,8 @@ body.todo #toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 .check svg{width:17px;height:17px;stroke-width:3.2}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* a soft glow along the bottom edge, slowly breathing */
-body::after{content:'';position:fixed;z-index:40;mix-blend-mode:screen;left:-20vw;right:-20vw;bottom:-30px;height:200px;pointer-events:none;background:radial-gradient(ellipse at 50% 100%,#22d3ee,transparent 68%);filter:blur(20px);opacity:.22;animation:breathe 4.5s ease-in-out infinite}
-@keyframes breathe{50%{opacity:.31}}
+body::after{content:'';position:fixed;z-index:40;left:-20vw;right:-20vw;bottom:-30px;height:220px;pointer-events:none;background:radial-gradient(ellipse at 50% 100%,#22d3ee,#22d3eeb3 22%,#22d3ee4d 45%,#22d3ee12 60%,transparent 72%);opacity:.2;will-change:opacity;animation:breathe 4.5s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.29}}
 /* each event gives off a little light in its own colour */
 #list .item .bar{box-shadow:0 0 8px 1px color-mix(in srgb,var(--ev) 50%,transparent)}
 #list .item:not(.ghost){box-shadow:0 5px 18px -9px color-mix(in srgb,var(--ev) 55%,transparent);border-color:color-mix(in srgb,var(--ev) 18%,var(--line))}
@@ -1503,7 +1504,7 @@ function renewDue(target){
   if (live() || !sent() || !window.google?.accounts || !$('lock').hidden) return false;
   if (!target?.closest || target.closest('#mic, #gcal, input, textarea, select')) return false;
   // a tap that changes something always tries; other taps wait a few minutes between tries
-  return !!target.closest('.actions .save, #del, #menuDel, #toast.undo') || Date.now() - renewAt > 180000;
+  return !!target.closest('.actions .save, #del, #menuDel, #toast.undo') || (!renewFailed && Date.now() - renewAt > 180000);
 }
 
 const sent = () => { try { return JSON.parse(localStorage.getItem(GSYNC)); } catch { return null; } };
@@ -1678,9 +1679,9 @@ async function backup(){
     }
   }
   // saved directly, not through persist(), so this does not start another round
-  localStorage.setItem(TASKS, JSON.stringify(tasks));
-  localStorage.setItem(KEY, JSON.stringify(events));
-  renderTasks(); render();
+  const nowTasks = JSON.stringify(tasks), nowEvents = JSON.stringify(events);
+  if (nowTasks !== localStorage.getItem(TASKS)){ localStorage.setItem(TASKS, nowTasks); renderTasks(); }
+  if (nowEvents !== localStorage.getItem(KEY)){ localStorage.setItem(KEY, nowEvents); render(); }
 
   const after = backupLocal();
   for (const key of Object.keys(state)){
