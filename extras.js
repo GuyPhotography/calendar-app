@@ -15,7 +15,9 @@ style.textContent = `
 .xHead{font-size:13px;color:var(--muted)}
 #gearBar{display:block;width:100%;margin:0 0 10px;padding:11px;border-radius:14px;border:0;background:var(--grad);color:#fff;font:inherit;font-weight:700}
 #gearBar[hidden]{display:none}
-#gear{max-width:480px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px 180px}
+#gear{max-width:480px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px 180px;animation:rise .3s ease}
+#gear h2{margin:16px 4px 10px}
+#sheet.for-gear label:has([name=date],[name=time],[name=till],[name=end],[name=remind]),#sheet.for-gear .row:has([name=date],[name=till]),#sheet.for-gear .colors,#sheet.for-gear #sheetSizes{display:none}
 #gear[hidden]{display:none}
 #gear h1{margin:0 0 14px}
 #gear .xSum{display:grid;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px 16px}
@@ -136,13 +138,23 @@ removeEvent = function(e){
   choose.showModal();
 };
 
-// ---- the gear page ----
+// ---- the gear page: the same rules as the tasks page ----
 const GEARKEY = 'calendar.gear';
 const GROUPS = ['מצלמות', 'עדשות', 'סוללות', 'כרטיסים', 'תאורה וסאונד', 'אביזרים'];
+const GROUPICON = {'מצלמות': '📷', 'עדשות': '🔍', 'סוללות': '🔋', 'כרטיסים': '💾', 'תאורה וסאונד': '💡', 'אביזרים': '🎒'};
 const START = [['מצלמה ראשית', 0], ['מצלמה שנייה', 0], ['עדשה 24-70', 1], ['עדשה 70-200', 1], ['סוללה 1', 2], ['סוללה 2', 2], ['סוללה 3', 2], ['כרטיס זיכרון', 3], ['פלאש', 4], ['מיקרופון אלחוטי', 4], ['חצובה', 5]];
+const isGear = x => !!x && 'group' in x;
+const gearEmoji = (title, group) => /מיקרופון|מיק\b|הקלטה/.test(title) ? '🎙️' : /רחפן/.test(title) ? '🚁' : /תאורה|פנס|לד\b|פלאש/.test(title) ? '💡' : /סוללה|בטריה|מטען/.test(title) ? '🔋' : /כרטיס/.test(title) ? '💾' : /עדשה/.test(title) ? '🔍' : /מצלמה/.test(title) ? '📷' : GROUPICON[group] || '🎒';
+const guessGroup = title => /עדשה/.test(title) ? 'עדשות' : /סוללה|בטריה|מטען/.test(title) ? 'סוללות' : /כרטיס|דיסק|כונן/.test(title) ? 'כרטיסים' : /מצלמה|רחפן|גופרו/.test(title) ? 'מצלמות' : /פלאש|תאורה|פנס|מיקרופון|מיק\b|רמקול|הקלטה/.test(title) ? 'תאורה וסאונד' : 'אביזרים';
+const menuWas = openMenu;
+openMenu = function(e, tap){ menuWas(e, tap); if (isGear(e)) $('menuTitle').textContent = gearName(e) + ' ' + e.title; };
+const gearName = x => x.emoji || gearEmoji(x.title, x.group);
 function gearList(){
-  try { const list = JSON.parse(localStorage.getItem(GEARKEY)); if (Array.isArray(list)) return list; } catch {}
-  return START.map(([name, g]) => ({name, group: GROUPS[g], ready: false}));
+  let list = null;
+  try { list = JSON.parse(localStorage.getItem(GEARKEY)); } catch {}
+  if (!Array.isArray(list)) list = START.map(([title, g]) => ({title, group: GROUPS[g]}));
+  // the first version kept only a name and "ready"
+  return list.map((x, i) => ({id: x.id || 'g' + i, title: x.title || x.name, group: x.group || 'אביזרים', done: x.done ?? !!x.ready, emoji: x.emoji || ''}));
 }
 function saveGear(list){
   localStorage.setItem(GEARKEY, JSON.stringify(list));
@@ -151,50 +163,129 @@ function saveGear(list){
 }
 const page = make('div'); page.id = 'gear'; page.hidden = true; $('todos').after(page);
 const tab = button('📸 ציוד', '', null); tab.id = 'tabGear'; $('tabs').append(tab);
-const adder = dialog();
+let freshGear = '';
+function gearRow(t){
+  const box = make('div', 'task' + (t.done ? ' done' : '') + (t.id === freshGear ? ' fresh' : ''));
+  box.dataset.id = t.id;
+  const check = button('', 'check', ev => { ev.stopPropagation(); toggleGear(t.id); });
+  if (t.done) check.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  check.setAttribute('aria-label', t.done ? 'להחזיר לבדיקה' : 'לסמן כמוכן');
+  const text = make('span');
+  text.append(make('b', null, gearName(t) + ' ' + t.title), make('small', null, t.group === 'סוללות' ? (t.done ? 'טעונה' : 'לטעון') : t.group));
+  box.onclick = ev => openMenu(t, ev);
+  box.append(check, text);
+  return box;
+}
 function drawGear(){
-  const list = gearList(), ready = list.filter(x => x.ready).length;
-  const track = make('div', 'xTrack'), fill = make('i'); fill.style.width = (list.length ? ready / list.length * 100 : 0) + '%'; track.append(fill);
-  const sum = make('div', 'xSum'); sum.append(make('b', null, `${ready} מתוך ${list.length} מוכנים`), track);
-  const parts = [make('h1', null, 'ציוד'), sum];
-  for (const group of GROUPS){
-    const items = list.map((item, i) => [item, i]).filter(([item]) => item.group === group);
-    if (!items.length) continue;
-    parts.push(make('div', 'xGroup', group));
-    for (const [item, i] of items){
-      const row = make('div', 'xItem' + (item.ready ? ' ok' : ''));
-      const state = group === 'סוללות' ? (item.ready ? '🔋 טעונה' : '🪫 לטעון') : (item.ready ? '✓ מוכן' : 'לבדוק');
-      const x = button('✕', '', ev => {
-        ev.stopPropagation();
-        const before = localStorage.getItem(GEARKEY) || JSON.stringify(list);
-        saveGear(list.filter((o, j) => j !== i));
-        toastUndo(null, () => saveGear(JSON.parse(before)));
-      });
-      x.setAttribute('aria-label', 'מחיקה');
-      row.append(make('span', 'xTick', item.ready ? '✓' : ''), make('b', null, item.name), make('small', null, state), x);
-      row.onclick = () => saveGear(list.map((o, j) => j === i ? {...o, ready: !o.ready} : o));
-      parts.push(row);
-    }
+  const list = gearList(), ready = list.filter(x => x.done).length, left = list.length - ready;
+  const sum = make('div', 'progress'), line = make('div'), track = make('div', 'track'), fill = make('i');
+  line.append(make('span', null, !list.length ? 'אין ציוד עדיין' : left === 1 ? 'פריט אחד נשאר' : left ? `${left} פריטים נשארו` : 'הכול מוכן'), make('small', null, list.length ? `${ready} מתוך ${list.length}` : ''));
+  fill.style.width = (list.length ? ready / list.length * 100 : 0) + '%'; track.append(fill);
+  sum.append(line, track);
+  const sorted = [...list].sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
+  const section = (name, items) => items.length ? [make('h2', null, name), ...items.map(gearRow)] : [];
+  const rows = [...section('לבדוק', sorted.filter(x => !x.done)), ...section('מוכן', sorted.filter(x => x.done))];
+  page.replaceChildren(make('h1', null, 'ציוד'), sum, ...(rows.length ? rows : [make('div', 'empty', 'אין כאן כלום')]));
+  if (ready) page.append(button('↺ לאפס לקראת הצילום הבא', 'xWide', () => {
+    const before = gearList();
+    saveGear(before.map(x => ({...x, done: false})));
+    toastUndo(null, () => saveGear(before));
+  }));
+  freshGear = '';
+}
+// ticking: it slides to its new section with a motion blur, like a task
+function toggleGear(id){
+  const parts = () => [...page.querySelectorAll('.task, h2')];
+  const name = n => n.dataset.id || n.textContent;
+  const was = new Map(parts().map(n => [name(n), n.getBoundingClientRect().top]));
+  const list = gearList().map(x => x.id === id ? {...x, done: !x.done} : x);
+  freshGear = id;
+  saveGear(list);
+  if (list.find(x => x.id === id)?.done && list.every(x => x.done)) setTimeout(confetti, 420);
+  if (!page.animate || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  for (const node of parts()){
+    node.style.animation = 'none';
+    const top = node.getBoundingClientRect().top;
+    if (!was.has(name(node))){ node.animate([{opacity: 0, filter: 'blur(5px)'}, {opacity: 1, filter: 'blur(0)'}], {duration: 320, delay: 360, fill: 'backwards'}); continue; }
+    const d = was.get(name(node)) - top;
+    if (!d) continue;
+    const mine = node.dataset.id === id;
+    node.animate(mine ? [{transform: `translateY(${d}px)`, filter: 'blur(0)'}, {transform: `translateY(${d / 2}px) scale(.985,1.07)`, filter: 'blur(2.5px)', offset: .5}, {transform: 'none', filter: 'blur(0)'}] : [{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 520, easing: 'cubic-bezier(.45,0,.2,1)'});
   }
-  parts.push(button('↺ לאפס לקראת הצילום הבא', 'xWide', () => saveGear(list.map(x => ({...x, ready: false})))));
-  page.replaceChildren(...parts);
 }
-function openAdder(){
-  const name = make('input'); name.placeholder = 'למשל: עדשה 50'; name.autocomplete = 'off';
-  let group = 'אביזרים';
-  const groups = make('div', 'xBox');
-  const draw = () => groups.replaceChildren(chips(GROUPS, n => n === group, n => { group = n; draw(); }));
-  draw();
-  const row = make('div', 'xRow');
-  row.append(button('הוסף', 'on', () => { if (name.value.trim()){ saveGear([...gearList(), {name: name.value.trim(), group, ready: false}]); adder.close(); } }), button('סגור', '', () => adder.close()));
-  adder.replaceChildren(make('b', null, 'ציוד חדש'), name, groups, row);
-  adder.showModal();
+function removeGear(item){
+  const before = gearList();
+  poof(item.id, '#0ea5e9');
+  saveGear(before.filter(x => x.id !== item.id));
+  toastUndo(null, () => saveGear(before));
 }
+const removeTaskWas = removeTask;
+removeTask = function(t){ return isGear(t) ? removeGear(t) : removeTaskWas(t); };
+
+// the same window as for an event or a task, with the groups instead of dates
+const groupBox = make('div', 'xBox'); $('colors').before(groupBox);
+let group = '';
+function drawGroups(){
+  groupBox.replaceChildren(make('div', 'xHead', 'קבוצה'), chips(GROUPS, n => n === group, n => { group = n; editing.picked = true; drawGroups(); dress(); }));
+}
+const gearSheet = e => {
+  const gear = isGear(e);
+  $('sheet').classList.toggle('for-gear', gear);
+  groupBox.hidden = !gear;
+  if (!gear) return;
+  $('sheetSizes').hidden = true;
+  const f = $('form').elements;
+  f.title.placeholder = 'למשל: עדשה 50';
+  f.title.parentElement.firstChild.textContent = 'איזה ציוד?';
+  group = e.group; drawGroups(); dress();
+};
+const dressWas = dress;
+dress = function(){
+  dressWas();
+  if (isGear(editing)) $('sheetIcon').textContent = pickedEmoji || gearEmoji($('form').elements.title.value, group);
+};
+$('form').elements.title.addEventListener('input', () => {
+  if (!isGear(editing) || !editing.draft || editing.picked) return;
+  group = guessGroup($('form').elements.title.value); drawGroups(); dress();
+});
+const openGearWas = openSheet;
+openSheet = function(e){ openGearWas(e); gearSheet(e); };
+const submitGearWas = $('form').onsubmit;
+$('form').onsubmit = () => {
+  if (!isGear(editing)) return submitGearWas();
+  const title = $('form').elements.title.value.trim();
+  if (!title) return;
+  const item = {id: editing.id, title, group, done: editing.done, emoji: pickedEmoji};
+  const list = gearList();
+  freshGear = item.id;
+  saveGear(list.some(x => x.id === item.id) ? list.map(x => x.id === item.id ? item : x) : [...list, item]);
+};
 const addWas = $('add').onclick;
-$('add').onclick = () => page.hidden ? addWas() : openAdder();
+$('add').onclick = () => page.hidden ? addWas() : openSheet({id: 'g' + Date.now(), title: '', group: 'אביזרים', done: false, draft: true});
+
+// speaking on this page without Gemini: add, delete, ready, reset
+const clean = s => s.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+function gearHeard(said){
+  const text = clean(said), list = gearList();
+  const find = name => { const words = bare(name); const hit = list.filter(x => words.every(w => bare(x.title).join(' ').includes(w))); return words.length && hit.length === 1 ? hit[0] : (toast(hit.length > 1 ? 'יש כמה כאלה. תגיד את השם המלא' : 'לא מצאתי: ' + name, 7000), null); };
+  let m;
+  if (/^(?:תאפס|איפוס|אפס)/.test(text)){ saveGear(list.map(x => ({...x, done: false}))); return toastUndo(null, () => saveGear(list)); }
+  if ((m = text.match(/^(?:תמחק|תמחוק|תוריד|תבטל)(?: לי)?(?: את)? (.+)$/))){ const x = find(m[1]); return x && removeGear(x); }
+  if ((m = text.match(/^(?:סמן|תסמן|טענתי|ארזתי|לקחתי)(?: את)? (.+?)(?: כ?מוכנ?ה?)?$/) || text.match(/^(.+?) (?:מוכן|מוכנה|טעון|טעונה|ארוז|ארוזה)$/))){ const x = find(m[1]); return x && !x.done && toggleGear(x.id); }
+  const title = text.replace(/^(?:תוסיף(?: לי)?|להוסיף|יש לי) /, '').replace(/ לציוד$/, '');
+  if (!title) return;
+  const item = {id: 'g' + Date.now(), title, group: guessGroup(title), done: false, emoji: ''};
+  freshGear = item.id;
+  saveGear([...list, item]);
+  toast(`נוסף לציוד: ${gearName(item)} ${title} · לתיקון לוחצים כאן`, 6000);
+  $('toast').onclick = () => { $('toast').hidden = true; openSheet(item); };
+}
+const heardWas = heard;
+heard = function(said){ return page.hidden ? heardWas(said) : gearHeard(said); };
+
 function showGear(on){
   page.hidden = !on; tab.classList.toggle('on', on);
-  if (on) $('mic').hidden = true; else if ($('lock').hidden) $('mic').hidden = false;
+  if (on) document.body.classList.add('todo');
 }
 const showWas = showTab;
 showTab = function(todo){ showGear(false); showWas(todo); };
@@ -202,10 +293,14 @@ tab.onclick = () => {
   showWas(false);
   document.querySelector('main').hidden = true; $('tabCal').classList.remove('on');
   $('add').setAttribute('aria-label', 'ציוד חדש');
+  listening?.stop(); toast('', 0);
   showGear(true); drawGear();
 };
 // the backup may bring a list from the other device
 addEventListener('visibilitychange', () => { if (!document.hidden && !page.hidden) drawGear(); });
+
+// what the voice needs
+window.Gear = {groups: GROUPS, list: gearList, save: saveGear, open: () => !page.hidden, guess: guessGroup, name: gearName};
 
 // ---- the calendar screen ----
 const bar = button('', '', null); bar.id = 'gearBar'; bar.hidden = true;
@@ -261,7 +356,7 @@ function greet(){
   morning.showModal();
 }
 const unlockedWas = unlocked;
-unlocked = function(yes){ unlockedWas(yes); if (yes) setTimeout(greet, 400); else { showGear(false); $('mic').hidden = true; } };
+unlocked = function(yes){ unlockedWas(yes); if (yes) setTimeout(greet, 400); else showGear(false); };
 addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(greet, 400); });
 render();
 setTimeout(greet, 2200); // after the opening animation

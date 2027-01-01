@@ -18,13 +18,15 @@ Work in this order:
    add    - a new event or task
    update - change an existing one: move, postpone, bring forward, rename, change hour, length or reminder
    delete - cancel or remove an existing one
-   done   - mark an existing task as finished
+   done   - mark an existing task as finished, or a gear item as ready
+   undone - take that mark back
    ask    - you cannot tell what he wants, or which existing item he means. Put one short Hebrew question in "question". Never guess which item to delete or change.
 
 Correcting himself: "ביום שלישי, לא, רביעי" means Wednesday. Only the last version counts. Ignore hesitations and filler (אה, כאילו, נגיד, רגע, טוב, אז, יאללה, בבקשה).
 Silence, noise or talk that asks for nothing: return an empty actions list.
 
 kind:
+- gear: a piece of photo equipment on the gear list (camera, lens, battery, card, light, microphone, tripod). Only when he talks about the equipment itself: adding it to the list, removing it, renaming it, or saying it is ready, charged or packed (done), or not ready, empty, needs charging (undone). "תאפס את הציוד" is undone with ref "all". When the open screen is gear, assume he means gear. For a new item give "group".
 - event: happens at a certain time or day (פגישה, צילום, אימון, תור, יום הולדת, טיסה, ארוחה).
 - task: something he has to get done (לשלוח, לקנות, להתקשר, לסיים, לערוך, "משימה", "תזכיר לי ל...").
 - When both fit, follow the open screen given in the data. "יש לי ..." with an hour is an event.
@@ -47,7 +49,7 @@ Times (HH:MM, 24 hours). "till" is the end hour.
 
 remind: minutes before, as a string. "שעה לפני" is "60", "יום לפני" is "1440", "בזמן עצמו" is "0", "בלי תזכורת" is "none". If he said nothing, leave it empty (the app sets 10).
 
-Existing items: each has a "ref". For update, delete and done, return that ref. He may describe it loosely ("את האימון", "הפגישה עם הבנק", "מה שיש לי בחמישי בבוקר"). Combine all his clues: first keep only items whose title matches the words he used (a "צילום" is not a "פגישה"), then narrow by the day or hour he said. If exactly one is left, use it without asking. If several are left, ask and name only those. If none fits, ask.
+Existing items: each has a "ref". For update, delete, done and undone, return that ref. He may describe it loosely ("את האימון", "הפגישה עם הבנק", "מה שיש לי בחמישי בבוקר"). Combine all his clues: first keep only items whose title matches the words he used (a "צילום" is not a "פגישה"), then narrow by the day or hour he said. If exactly one is left, use it without asking. If several are left, ask and name only those. If none fits, ask.
 In "update" return ONLY the fields that change. Postponing by an amount ("בשעה", "ביום") is counted from the item's current time or date. Moving an afternoon item "לשבע" means 19:00.`;
 
 const FIELD = {type: 'STRING'};
@@ -56,16 +58,16 @@ const SCHEMA = {
   properties: {
     heard: FIELD,
     actions: {type: 'ARRAY', items: {type: 'OBJECT', properties: {
-      do: {type: 'STRING', enum: ['add', 'update', 'delete', 'done', 'ask']},
-      kind: {type: 'STRING', enum: ['event', 'task']},
-      ref: FIELD, title: FIELD, date: FIELD, end: FIELD, time: FIELD, till: FIELD, remind: FIELD, question: FIELD,
-    }, required: ['do', 'kind'], propertyOrdering: ['do', 'kind', 'ref', 'title', 'date', 'end', 'time', 'till', 'remind', 'question']}},
+      do: {type: 'STRING', enum: ['add', 'update', 'delete', 'done', 'undone', 'ask']},
+      kind: {type: 'STRING', enum: ['event', 'task', 'gear']},
+      ref: FIELD, title: FIELD, date: FIELD, end: FIELD, time: FIELD, till: FIELD, remind: FIELD, group: FIELD, question: FIELD,
+    }, required: ['do', 'kind'], propertyOrdering: ['do', 'kind', 'ref', 'title', 'date', 'end', 'time', 'till', 'remind', 'group', 'question']}},
   },
   required: ['heard', 'actions'], propertyOrdering: ['heard', 'actions'],
 };
 
 // what the model is told about now and about what already exists
-function context(now, events, tasks, onTaskScreen){
+function context(now, events, tasks, onTaskScreen, gear = window.Gear){
   const today = iso(now);
   const days = [];
   for (let i = 0; i < 22; i++){ const d = addDays(today, i); days.push(`${d} ${WEEK[new Date(d + 'T00:00').getDay()]}${i === 0 ? ' (היום)' : i === 1 ? ' (מחר)' : ''}`); }
@@ -77,14 +79,17 @@ function context(now, events, tasks, onTaskScreen){
   const open = tasks.filter(t => !t.done).slice(0, 60);
   const ev = soon.map((e, i) => (refs['e' + i] = {task: false, id: e.id}, line('e' + i, e)));
   const ts = open.map((t, i) => (refs['t' + i] = {task: true, id: t.id}, line('t' + i, t)));
+  const gs = (gear?.list() || []).slice(0, 80).map((g, i) => (refs['g' + i] = {gear: true, id: g.id}, ['g' + i, g.title, g.group, g.done ? 'ready' : 'not ready'].join(' | ')));
   const text = `Now: ${today} ${pad(now.getHours())}:${pad(now.getMinutes())}, יום ${WEEK[now.getDay()]}
-Open screen: ${onTaskScreen ? 'tasks' : 'calendar'}
+Open screen: ${gear?.open() ? 'gear' : onTaskScreen ? 'tasks' : 'calendar'}
 Days:
 ${days.join('\n')}
 Events:
 ${ev.join('\n') || '(none)'}
 Open tasks:
-${ts.join('\n') || '(none)'}`;
+${ts.join('\n') || '(none)'}
+Gear (groups: ${gear?.groups.join(', ') || ''}):
+${gs.join('\n') || '(none)'}`;
   return {text, refs};
 }
 
@@ -155,11 +160,35 @@ const REMIND = s => ['0', '10', '30', '60', '1440'].includes(s) ? s : /^\d+$/.te
 function apply(out, refs, now = new Date()){
   const beforeEvents = JSON.stringify(events), beforeTasks = JSON.stringify(tasks);
   const done = [], asks = [];
+  const beforeGear = window.Gear?.list();
+  let gear = beforeGear, touchedGear = false;
   let touchedEvents = false, touchedTasks = false, day = '', newest = null;
   for (const a of out.actions.slice(0, 10)){
     if (a.do === 'ask'){ asks.push(a.question || 'לא הבנתי, תגיד שוב'); continue; }
     const title = (a.title || '').trim().slice(0, 120);
     const date = DATE(a.date), end = DATE(a.end), time = TIME(a.time), till = TIME(a.till);
+    if (gear && (a.kind === 'gear' || refs[a.ref]?.gear)){
+      const group = window.Gear.groups.includes(a.group) ? a.group : '';
+      if (a.do === 'add'){
+        if (!title) continue;
+        gear = [...gear, {id: 'g' + (Date.now() + done.length), title, group: group || window.Gear.guess(title), done: false, emoji: ''}];
+        done.push(`נוסף לציוד: ${title}`);
+      } else if (a.ref === 'all' && (a.do === 'done' || a.do === 'undone')){
+        gear = gear.map(g => ({...g, done: a.do === 'done'}));
+        done.push(a.do === 'done' ? 'כל הציוד מוכן' : 'הציוד אופס');
+      } else {
+        const g = refs[a.ref]?.gear && gear.find(x => x.id === refs[a.ref].id);
+        if (!g){ asks.push('לא מצאתי את הציוד הזה'); continue; }
+        if (a.do === 'delete'){ gear = gear.filter(x => x !== g); done.push(`נמחק מהציוד: ${g.title}`); }
+        else {
+          const next = {...g, title: a.do === 'update' && title || g.title, group: group || g.group, done: a.do === 'done' ? true : a.do === 'undone' ? false : g.done};
+          gear = gear.map(x => x === g ? next : x);
+          done.push(`${a.do === 'done' ? 'מוכן' : a.do === 'undone' ? 'לא מוכן' : 'עודכן'}: ${next.title}`);
+        }
+      }
+      touchedGear = true;
+      continue;
+    }
     if (a.do === 'add'){
       if (!title) continue;
       const task = a.kind === 'task';
@@ -182,10 +211,10 @@ function apply(out, refs, now = new Date()){
       else { events = events.filter(e => e !== x); day = x.date; }
       done.push(`נמחק: ${x.title}`);
     }
-    else if (a.do === 'done'){
+    else if (a.do === 'done' || a.do === 'undone'){
       if (!ref.task) continue;
-      x.done = true; x.doneAt = Date.now();
-      done.push(`בוצע: ${x.title}`);
+      x.done = a.do === 'done'; x.doneAt = x.done ? Date.now() : 0;
+      done.push(`${x.done ? 'בוצע' : 'חזר לביצוע'}: ${x.title}`);
     }
     else {
       if (title) x.title = title;
@@ -207,6 +236,7 @@ function apply(out, refs, now = new Date()){
     }
   }
   if (!done.length){ toast(asks[0] || 'לא שמעתי בקשה. נסה שוב', 8000); return {done, asks}; }
+  if (touchedGear) window.Gear.save(gear);
   if (touchedTasks) saveTasks();
   if (touchedEvents){
     if (day){ selected = day; view = new Date(day + 'T00:00'); view.setDate(1); }
@@ -215,6 +245,7 @@ function apply(out, refs, now = new Date()){
   if (newest?.remind && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   toastUndo(beforeEvents, () => {
     events = JSON.parse(beforeEvents); tasks = JSON.parse(beforeTasks);
+    if (touchedGear) window.Gear.save(beforeGear);
     if (touchedTasks) saveTasks();
     if (touchedEvents){ persist(); render(); }
   });
