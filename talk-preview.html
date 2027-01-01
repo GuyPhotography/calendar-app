@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>שיחה עם העוזר · תצוגה מקדימה</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:radial-gradient(circle at 50% 25%,#10233f,#0b0f17 65%) fixed;color:#f1f1f3;font:16px Rubik,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:20px 16px 110px}
+h1{margin:0;font-size:24px;background:linear-gradient(135deg,#1d4ed8,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+small{color:#8e9098}
+#orb{width:150px;height:150px;border-radius:50%;margin:26px 0 12px;border:0;background:linear-gradient(135deg,#1d4ed8,#22d3ee);color:#fff;font-size:44px;cursor:pointer;box-shadow:0 0 40px -8px #0ea5e9;transition:transform .1s,box-shadow .1s}
+#state{min-height:24px;font-weight:700}
+#log{width:100%;max-width:440px;display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.msg{padding:10px 14px;border-radius:18px;max-width:86%;background:#171c27;align-self:flex-start;white-space:pre-wrap}
+.me{align-self:flex-end;background:#1d4ed8}
+.act{align-self:center;background:none;border:1px dashed #22d3ee;font-size:14px;text-align:center}
+form{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:#0b0f17}
+input{flex:1;min-width:0;border:1px solid #ffffff22;border-radius:24px;background:#171c27;color:#fff;padding:12px 16px;font:inherit}
+form button{border:0;border-radius:24px;background:#1d4ed8;color:#fff;padding:0 18px;font:inherit}
+#keyBox{display:flex;gap:8px;width:100%;max-width:440px;margin-top:16px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>שיחה עם העוזר</h1>
+<small>תצוגה מקדימה · שום דבר לא נשמר ביומן</small>
+<div id="keyBox" hidden><input id="key" type="password" placeholder="מפתח Gemini (נשמר רק בדפדפן הזה)"></div>
+<button id="orb" aria-label="להתחיל שיחה">🎙️</button>
+<div id="state">לוחצים ומדברים</div>
+<div id="log"></div>
+<form id="type"><input id="text" placeholder="או לכתוב…" autocomplete="off"><button>שלח</button></form>
+<script>
+const $ = id => document.getElementById(id);
+const MODELS = ['gemini-4-live', 'gemini-3.8-live', 'gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-latest'];
+const KEY = 'calendar.gemini';
+const read = k => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
+$('keyBox').hidden = !!localStorage.getItem(KEY);
+
+const TOOLS = [{functionDeclarations: [{
+  name: 'change_calendar',
+  description: 'Propose one change to the calendar, task list or gear list. Call only when the request is clear.',
+  parameters: {type: 'OBJECT', properties: {
+    action: {type: 'STRING', enum: ['add', 'update', 'delete', 'done']},
+    kind: {type: 'STRING', enum: ['event', 'task', 'gear']},
+    title: {type: 'STRING'}, old_title: {type: 'STRING', description: 'For update: the current title of the item being changed'}, date: {type: 'STRING', description: 'YYYY-MM-DD'}, time: {type: 'STRING', description: 'HH:MM'}
+  }, required: ['action', 'kind', 'title']}
+}]}];
+
+function instructions(){
+  const now = new Date();
+  const line = e => `- ${e.title}${e.date ? ' | ' + e.date : ''}${e.time ? ' ' + e.time : ''}${e.done ? ' | done' : ''}`;
+  return `You are the voice assistant inside Guy's personal calendar app. Always speak Hebrew, address him in masculine form, call him גיא now and then. Talk like a friend: short, natural answers, one or two sentences. Understand what he means, not only the words. If something is unclear, ask a short question. Never invent events. When he asks for a change, call change_calendar, then say what you did. When he corrects or renames something, use action update with old_title, not add. This is a preview: nothing is really saved, say so if he asks.
+Now: ${now.toLocaleDateString('he-IL', {weekday:'long'})} ${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()} ${now.toTimeString().slice(0,5)}
+Events:
+${read('calendar.events').slice(-60).map(line).join('\n') || '(none)'}
+Tasks:
+${read('calendar.todos').slice(0,40).map(line).join('\n') || '(none)'}
+Gear:
+${read('calendar.gear').map(line).join('\n') || '(none)'}`;
+}
+
+let ws, mic, inCtx, outCtx, playAt = 0, playing = new Set(), ready, model = 0, mine, theirs;
+window.stats = {audioBytes: 0, calls: [], errors: []};
+const state = t => $('state').textContent = t;
+function bubble(cls, text){ const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('log').append(d); d.scrollIntoView({block:'end'}); return d; }
+const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+
+function play(data){
+  const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+  stats.audioBytes += bytes.length;
+  const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+  const buf = outCtx.createBuffer(1, pcm.length || 1, 24000);
+  buf.getChannelData(0).set(Float32Array.from(pcm, v => v / 32768));
+  const src = outCtx.createBufferSource(); src.buffer = buf; src.connect(outCtx.destination);
+  playAt = Math.max(playAt, outCtx.currentTime + .05); src.start(playAt); playAt += buf.duration;
+  playing.add(src); state('מדבר… אפשר לקטוע אותי');
+  src.onended = () => { playing.delete(src); if (!playing.size) state(mic ? 'מקשיב…' : 'לוחצים ומדברים'); };
+}
+const hush = () => { for (const s of playing) try { s.stop(); } catch {} playing.clear(); playAt = 0; };
+
+async function onMessage(ev){
+  const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
+  if (m.setupComplete) return ready();
+  const c = m.serverContent;
+  if (c){
+    if (c.interrupted) hush();
+    for (const p of c.modelTurn?.parts || []) if (p.inlineData) play(p.inlineData.data);
+    if (c.inputTranscription?.text){ mine ||= bubble('me', ''); mine.textContent += c.inputTranscription.text; }
+    if (c.outputTranscription?.text){ theirs ||= bubble('', ''); theirs.textContent += c.outputTranscription.text; }
+    if (c.turnComplete) mine = theirs = null;
+  }
+  if (m.toolCall){
+    const responses = m.toolCall.functionCalls.map(f => {
+      stats.calls.push(f.args);
+      const a = f.args, verb = {add:'היה נוסף', update:'היה מתעדכן', delete:'היה נמחק', done:'היה מסומן'}[a.action];
+      bubble('act', `${verb}: ${a.old_title ? a.old_title + ' ← ' : ''}${a.title}${a.date ? ' · ' + a.date : ''}${a.time ? ' · ' + a.time : ''}`);
+      return {id: f.id, name: f.name, response: {result: 'ok (preview only, not saved)'}};
+    });
+    ws.send(JSON.stringify({toolResponse: {functionResponses: responses}}));
+  }
+}
+
+function connect(){
+  const key = localStorage.getItem(KEY) || $('key').value.trim();
+  if (!key){ $('keyBox').hidden = false; return Promise.reject(new Error('חסר מפתח Gemini')); }
+  outCtx ||= new AudioContext(); outCtx.resume();
+  return new Promise((resolve, reject) => {
+    const sock = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(key));
+    let up = false;
+    ready = () => { up = true; ws = sock; localStorage.setItem(KEY, key); $('keyBox').hidden = true; stats.model = MODELS[model]; resolve(); };
+    sock.onopen = () => sock.send(JSON.stringify({setup: {model: 'models/' + MODELS[model], generationConfig: {responseModalities: ['AUDIO']}, inputAudioTranscription: {}, outputAudioTranscription: {}, tools: TOOLS, systemInstruction: {parts: [{text: instructions()}]}}}));
+    sock.onmessage = onMessage;
+    sock.onclose = ev => {
+      if (!up){
+        stats.errors.push(ev.code + ' ' + ev.reason);
+        // the next free model when this one refuses
+        if (++model < MODELS.length) return connect().then(resolve, reject);
+        model = 0; return reject(new Error('אין כרגע מודל שיחה זמין. ' + ev.reason));
+      }
+      ws = null; stopMic(); state('השיחה נסגרה. לוחצים כדי להמשיך');
+    };
+  });
+}
+
+async function startMic(){
+  const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+  inCtx = new AudioContext({sampleRate: 16000});
+  const code = 'registerProcessor("pcm",class extends AudioWorkletProcessor{process(i){const c=i[0][0];if(c){this.b=(this.b||[]).concat(Array.from(c));if(this.b.length>=1600){this.port.postMessage(this.b);this.b=[]}}return true}})';
+  await inCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], {type: 'text/javascript'})));
+  const node = new AudioWorkletNode(inCtx, 'pcm');
+  node.port.onmessage = e => {
+    const pcm = Int16Array.from(e.data, v => Math.max(-1, Math.min(1, v)) * 32767);
+    const level = Math.sqrt(e.data.reduce((s, v) => s + v * v, 0) / e.data.length);
+    $('orb').style.transform = `scale(${1 + Math.min(level * 2, .18)})`;
+    if (ws?.readyState === 1) ws.send(JSON.stringify({realtimeInput: {audio: {data: b64(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000'}}}));
+  };
+  inCtx.createMediaStreamSource(stream).connect(node);
+  mic = stream;
+}
+function stopMic(){ mic?.getTracks().forEach(t => t.stop()); inCtx?.close(); mic = inCtx = null; $('orb').style.transform = ''; $('orb').textContent = '🎙️'; }
+
+$('orb').onclick = async () => {
+  if (mic){ stopMic(); hush(); ws?.close(); return state('לוחצים ומדברים'); }
+  try {
+    state('מתחבר…');
+    if (!ws) await connect();
+    await startMic();
+    $('orb').textContent = '⏹'; state('מקשיב… דבר');
+  } catch (e){ state(e.name === 'NotAllowedError' || e.name === 'NotFoundError' ? 'אין גישה למיקרופון. אפשר לכתוב למטה' : e.message); }
+};
+$('type').onsubmit = async ev => {
+  ev.preventDefault();
+  const text = $('text').value.trim(); if (!text) return;
+  $('text').value = '';
+  try { if (!ws) await connect(); bubble('me', text); ws.send(JSON.stringify({realtimeInput: {text}})); }
+  catch (e){ state(e.message); }
+};
+</script>
+</body>
+</html>
