@@ -302,6 +302,8 @@ tab.onclick = () => {
 // the backup may bring a list from the other device
 addEventListener('visibilitychange', () => { if (!document.hidden && !page.hidden) drawGear(); });
 
+addEventListener('gearloaded', () => { if (!page.hidden) drawGear(); });
+
 // what the voice needs
 window.Gear = {groups: GROUPS, list: gearList, save: saveGear, open: () => !page.hidden, guess: guessGroup, name: gearName};
 

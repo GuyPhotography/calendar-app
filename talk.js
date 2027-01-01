@@ -167,18 +167,28 @@ function play(chunk){
 }
 const hush = () => { for (const s of playing) try { s.stop(); } catch {} playing.clear(); playAt = 0; };
 
-let added = new Map();
+// "added" and "before" live for one spoken request
+let added = new Set(), before = null;
+const newRequest = () => { added = new Set(); before = null; };
+const snapshot = () => ({events: JSON.stringify(events), tasks: JSON.stringify(tasks), gear: window.Gear?.list()});
+function restore(s){
+  events = JSON.parse(s.events); tasks = JSON.parse(s.tasks);
+  if (s.gear && JSON.stringify(s.gear) !== JSON.stringify(window.Gear.list())) window.Gear.save(s.gear);
+  saveTasks(); persist(); render();
+}
 function carryOut(calls){
   let result;
   try {
     const actions = calls.map(c => c.args || {}).filter(a => {
-      if (a.do !== 'add') return true;
-      const same = JSON.stringify([a.kind, a.title, a.date, a.time, a.repeat]), before = added.get(same);
-      added.set(same, Date.now());
-      return !before || Date.now() - before > 15000;
+      if (a.do !== 'add'){ added.clear(); return true; }
+      const same = JSON.stringify([a.kind, a.title, a.date, a.time, a.repeat]);
+      return !added.has(same) && !!added.add(same);
     });
+    const start = before || snapshot();
     const out = actions.length ? VoiceAI.apply({actions}, refs) : {done: [], asks: []};
     result = {done: out.done, problems: out.asks};
+    // one arrow takes back everything this request changed, not only the last step
+    if (out.done.length){ before = start; toastUndo(null, () => restore(start)); }
   } catch (err) { result = {done: [], problems: ['the app could not do it']}; console.error(err); }
   if (result.done.length){ bubble('act', result.done.join('\n')); note().done.push(...result.done); save(); }
   const fresh = data();
@@ -190,9 +200,9 @@ function receive(message){
   if (content){
     if (content.interrupted) hush();
     for (const part of content.modelTurn?.parts || []) if (part.inlineData) play(part.inlineData.data);
-    if (content.inputTranscription?.text){ heardAt = Date.now(); mine ||= bubble('me', ''); mine.textContent += content.inputTranscription.text; note().he += content.inputTranscription.text; save(); mine.scrollIntoView({block: 'end'}); }
+    if (content.inputTranscription?.text){ heardAt = Date.now(); mine ||= bubble('me', ''); mine.textContent += content.inputTranscription.text; if (!mine.textContent.trim().length) newRequest(); note().he += content.inputTranscription.text; save(); mine.scrollIntoView({block: 'end'}); }
     if (content.outputTranscription?.text){ theirs ||= bubble('', ''); theirs.textContent += content.outputTranscription.text; note().you += content.outputTranscription.text; save(); theirs.scrollIntoView({block: 'end'}); }
-    if (content.turnComplete){ mine = theirs = null; keep(); }
+    if (content.turnComplete){ mine = theirs = null; keep(); newRequest(); }
   }
   if (message.toolCall) carryOut(message.toolCall.functionCalls);
 }
@@ -212,6 +222,8 @@ const HEARING = {automaticActivityDetection: {endOfSpeechSensitivity: 'END_SENSI
 function connect(key, mySession){
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(URL_ + encodeURIComponent(key));
+    // a server that never answers must not leave the screen on "connecting"
+    const patience = setTimeout(() => { if (!up) socket.close(); }, 8000);
     let up = false, chain = Promise.resolve();
     socket.onopen = () => socket.send(JSON.stringify({setup: {model: 'models/' + MODELS[model], generationConfig: generation(MODELS[model]), realtimeInputConfig: HEARING,
       inputAudioTranscription: {}, outputAudioTranscription: {}, tools: tools(MODELS[model]), systemInstruction: {parts: [{text: instructions(data(), recall())}]}}}));
@@ -220,11 +232,12 @@ function connect(key, mySession){
       chain = chain.then(async () => {
         const message = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
         if (mySession !== session) return socket.close();
-        if (message.setupComplete){ up = true; sock = socket; return resolve(); }
+        if (message.setupComplete){ up = true; clearTimeout(patience); sock = socket; return resolve(); }
         receive(message);
       }).catch(err => console.error(err));
     };
     socket.onclose = ev => {
+      clearTimeout(patience);
       if (mySession !== session) return reject(new Error('closed'));
       if (!up){
         if (/API key/i.test(ev.reason)) return reject(new Error('המפתח של גוגל לא תקין'));
@@ -258,7 +271,7 @@ async function listen(mySession){
 
 function stop(){
   session++;
-  added = new Map();
+  newRequest();
   clearInterval(timer);
   stream?.getTracks().forEach(t => t.stop()); inCtx?.close(); stream = inCtx = null;
   hush(); mine = theirs = null; keep();
@@ -268,6 +281,7 @@ function stop(){
 
 async function start(){
   stop();
+  model = 0; // every call tries the best model first again
   const mine_ = session, key = localStorage.getItem(VoiceAI.KEYNAME);
   outCtx ||= new AudioContext(); outCtx.resume();
   state('מתחבר…');

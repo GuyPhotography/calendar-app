@@ -303,7 +303,7 @@ body::after{content:'';position:fixed;z-index:40;left:-20vw;right:-20vw;bottom:-
 @media (prefers-reduced-motion:reduce){#splash{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
 <div id="splash" aria-hidden="true"><svg id="spLogo" viewBox="0 0 192 192">
@@ -1558,7 +1558,7 @@ async function pull(){
     page = data.nextPageToken || '';
   } while (page);
   // an undo arrow holds a snapshot of the list; changing it now would make undo delete things
-  if ($('toast').classList.contains('undo') && !$('toast').hidden) return;
+  if ($('toast').classList.contains('undo') && !$('toast').hidden){ wantPull = true; return; }
 
   const done = sent() || {};
   let changed = false;
@@ -1675,7 +1675,7 @@ async function backup(){
       else if (!task) tasks.unshift(value);
       else if (JSON.stringify(task) !== s){ for (const k in task) delete task[k]; Object.assign(task, value); }
     } else if (key === 'g:list'){
-      if (s) localStorage.setItem('calendar.gear', s);
+      if (s && s !== localStorage.getItem('calendar.gear')){ localStorage.setItem('calendar.gear', s); dispatchEvent(new Event('gearloaded')); }
     } else {
       const ev = events.find(e => e.id === id);
       if (!ev) continue;
@@ -1735,7 +1735,8 @@ async function sync(pullToo){
     }
     for (const id of gone){
       const res = await call('DELETE', `${GAPI}/${googleId(id)}`);
-      if (!res.ok && ![403, 404, 410].includes(res.status)) throw res.status;
+      // 403 is also Google's "too fast": only a read-only Google event is given up on
+      if (!res.ok && ![404, 410].includes(res.status) && !(res.status === 403 && id.startsWith('G_'))) throw res.status;
       mark(id);
     }
     if (wantPull && !again){ wantPull = false; await pull(); }

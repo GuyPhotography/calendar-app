@@ -165,7 +165,7 @@ function apply(out, refs, now = new Date()){
   const beforeGear = window.Gear?.list();
   let gear = beforeGear, touchedGear = false;
   let touchedEvents = false, touchedTasks = false, day = '', newest = null;
-  for (const a of out.actions.slice(0, 10)){
+  for (const a of out.actions.slice(0, 60)){
     if (a.do === 'ask'){ asks.push(a.question || 'לא הבנתי, תגיד שוב'); continue; }
     const title = (a.title || '').trim().slice(0, 120);
     const date = DATE(a.date), end = DATE(a.end), time = TIME(a.time), till = TIME(a.till);
