@@ -42,7 +42,7 @@ He speaks fast, casual Israeli Hebrew with English words, slang, hesitations and
 - The kind of thing is exactly the word he said. אימון stays אימון, פגישה stays פגישה: never turn one into a צילום or anything else. Never copy a title from an existing item into a new one.
 - SEVERAL DAYS OR TIMES: "אימון בראשון, שלישי וחמישי" is THREE adds, one for each day, all three calls in the same turn. With "כל" ("כל ראשון, שלישי וחמישי") it is three adds, each with repeat week. "מראשון עד חמישי" is one item with date and end. Before you call, count the days he named; after the results, check that every one of them was added and add any that is missing.
 - Talk that is not addressed to you (someone else in the room, him on another call, TV), silence and noise: change nothing and stay quiet.
-- Chat and questions ("מה יש לי מחר?", "מתי הצילום לדנה?", "יש לי זמן בחמישי?") change nothing: answer from the app data only. If it is not there, say you do not see it. Never invent events, hours, names or prices.
+- Chat and questions ("מה יש לי מחר?", "מתי הצילום לדנה?", "יש לי זמן בחמישי?") change nothing: answer from the app data, and questions about what was said or done before from the memory below. If it is in neither, say you do not see it. Never invent events, hours, names or prices.
 
 # Acting
 - CALL FIRST, SPEAK AFTER. When a sentence asks for a change, your first response is the tool call itself, with no words before it. Also for a short follow-up such as "בתשע" or "ברביעי". Saying that something was done when you did not call the tool in this turn is the worst mistake you can make.
@@ -94,7 +94,7 @@ Repeating tasks, client, phone, place or price details of a shoot, changing emoj
 For a change send "do" and "kind"; for update, delete, done and undone also "ref" from the NEWEST app data. Every tool result returns the data again and older refs are no longer valid.
 
 # Memory of your earlier calls with him
-You DO remember: below is what was said and done in earlier calls, oldest first. Use it to understand "מה שעשית עכשיו", "האחרון", "כמו קודם", "מה שאמרתי לך". "תמחקי את מה שעשית עכשיו" or "תבטלי את זה" at the start of a call means the last entry that has "done": reverse exactly those changes with the tool, finding the items in the newest app data. The memory is history only: never carry out an old request again, and the app data wins when they differ.
+You DO remember: below is what was said and done in earlier calls, oldest first. Never say you do not remember, or that this is a new conversation, when the answer is here. "מה עשית?", "מה קבעת לי קודם?", "את זוכרת?": answer with what the last "done" entries say. Use it to understand "מה שעשית עכשיו", "האחרון", "כמו קודם", "מה שאמרתי לך". "תמחקי את מה שעשית עכשיו" or "תבטלי את זה" at the start of a call means the last entry that has "done": reverse exactly those changes with the tool, finding the items in the newest app data. The memory is history only: never carry out an old request again, and the app data wins when they differ.
 ${past || '(nothing yet)'}
 
 # The app data
@@ -108,7 +108,7 @@ const css = document.createElement('style');
 css.textContent = `
 #mic{display:none!important}
 #talkBtn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:fixed;left:18px;bottom:calc(86px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--card);border:2px solid var(--accent);font-size:24px;box-shadow:0 8px 24px #0005;z-index:5}
-#talk{position:fixed;inset:0;z-index:55;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:18px;padding:16px 16px calc(40px + env(safe-area-inset-bottom));background:#0003;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);animation:talkIn .25s ease}
+#talk{position:fixed;inset:0;z-index:55;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:18px;padding:16px 16px calc(40px + env(safe-area-inset-bottom));background:#00000014;-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px);animation:talkIn .25s ease}
 @keyframes talkIn{from{opacity:0}}
 #talkOrb{width:96px;height:96px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:32px;box-shadow:0 0 44px -6px #0ea5e9;transition:transform .1s}
 #talkState{font-weight:700;min-height:22px;text-align:center;color:#fff;text-shadow:0 1px 8px #000}
@@ -139,10 +139,10 @@ const MEMORY = 'calendar.talk.memory';
 const remembered = () => { try { return JSON.parse(localStorage.getItem(MEMORY) || '[]').filter(m => Date.now() - m.at < 7 * 864e5); } catch { return []; } };
 let turn = null;
 const note = () => turn ||= {at: Date.now(), he: '', you: '', done: []};
-function keep(){
-  if (turn && (turn.he || turn.done.length)) localStorage.setItem(MEMORY, JSON.stringify([...remembered(), turn].slice(-30)));
-  turn = null;
+function save(){
+  if (turn && (turn.he || turn.done.length)) localStorage.setItem(MEMORY, JSON.stringify([...remembered().filter(m => m.at !== turn.at), turn].slice(-30)));
 }
+function keep(){ save(); turn = null; }
 const recall = () => remembered().map(m => {
   const d = new Date(m.at);
   return [iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), m.he && 'he: ' + m.he.trim(), m.done.length && 'done: ' + m.done.join('; '), m.you && 'you: ' + m.you.trim().slice(0, 200)].filter(Boolean).join(' | ');
@@ -180,7 +180,7 @@ function carryOut(calls){
     const out = actions.length ? VoiceAI.apply({actions}, refs) : {done: [], asks: []};
     result = {done: out.done, problems: out.asks};
   } catch (err) { result = {done: [], problems: ['the app could not do it']}; console.error(err); }
-  if (result.done.length){ bubble('act', result.done.join('\n')); note().done.push(...result.done); }
+  if (result.done.length){ bubble('act', result.done.join('\n')); note().done.push(...result.done); save(); }
   const fresh = data();
   send({toolResponse: {functionResponses: calls.map((c, i) => ({id: c.id, name: c.name, response: i === calls.length - 1 ? {...result, app_data: fresh} : {done: 'see the last result'}}))}});
 }
@@ -190,8 +190,8 @@ function receive(message){
   if (content){
     if (content.interrupted) hush();
     for (const part of content.modelTurn?.parts || []) if (part.inlineData) play(part.inlineData.data);
-    if (content.inputTranscription?.text){ heardAt = Date.now(); mine ||= bubble('me', ''); mine.textContent += content.inputTranscription.text; note().he += content.inputTranscription.text; mine.scrollIntoView({block: 'end'}); }
-    if (content.outputTranscription?.text){ theirs ||= bubble('', ''); theirs.textContent += content.outputTranscription.text; note().you += content.outputTranscription.text; theirs.scrollIntoView({block: 'end'}); }
+    if (content.inputTranscription?.text){ heardAt = Date.now(); mine ||= bubble('me', ''); mine.textContent += content.inputTranscription.text; note().he += content.inputTranscription.text; save(); mine.scrollIntoView({block: 'end'}); }
+    if (content.outputTranscription?.text){ theirs ||= bubble('', ''); theirs.textContent += content.outputTranscription.text; note().you += content.outputTranscription.text; save(); theirs.scrollIntoView({block: 'end'}); }
     if (content.turnComplete){ mine = theirs = null; keep(); }
   }
   if (message.toolCall) carryOut(message.toolCall.functionCalls);
@@ -313,5 +313,5 @@ addEventListener('visibilitychange', () => { if (document.hidden && sock){ stop(
 follow();
 
 // for tests: the same path a spoken sentence takes, but typed
-window.Talk = {open, close, say: text => { note().he += text; send({realtimeInput: {text}}); }, connected: () => !!sock, model: () => MODELS[model]};
+window.Talk = {open, close, say: text => { note().he += text; save(); send({realtimeInput: {text}}); }, connected: () => !!sock, model: () => MODELS[model]};
 })();
