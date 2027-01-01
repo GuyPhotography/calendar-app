@@ -47,6 +47,8 @@ Times (HH:MM, 24 hours). "till" is the end hour.
 - "לשעתיים", "לחצי שעה" set "till". "בעוד שעה", "עוד רבע שעה" are counted from the current time.
 - No hour said: leave "time" empty. Never invent an hour.
 
+Repeating events: "כל שישי", "כל יום", "כל חודש", "כל שנה" are ONE add with "repeat" day, week, month or year; "date" is the first time it happens. Events only, not tasks. Only these four exist (no "כל שבועיים", no end date: a day repeats 30 times, a week 26, a month 12, a year 5). Items marked "repeats" belong to a series: for delete or update, "scope" "all" changes that one and all later ones ("תבטל את האימונים", "מעכשיו בשמונה"), "one" only that date ("ביום שישי הקרוב"). If you cannot tell which, ask.
+
 remind: minutes before, as a string. "שעה לפני" is "60", "יום לפני" is "1440", "בזמן עצמו" is "0", "בלי תזכורת" is "none". If he said nothing, leave it empty (the app sets 10).
 
 Existing items: each has a "ref". For update, delete, done and undone, return that ref. He may describe it loosely ("את האימון", "הפגישה עם הבנק", "מה שיש לי בחמישי בבוקר"). Combine all his clues: first keep only items whose title matches the words he used (a "צילום" is not a "פגישה"), then narrow by the day or hour he said. If exactly one is left, use it without asking. If several are left, ask and name only those. If none fits, ask.
@@ -60,8 +62,8 @@ const SCHEMA = {
     actions: {type: 'ARRAY', items: {type: 'OBJECT', properties: {
       do: {type: 'STRING', enum: ['add', 'update', 'delete', 'done', 'undone', 'ask']},
       kind: {type: 'STRING', enum: ['event', 'task', 'gear']},
-      ref: FIELD, title: FIELD, date: FIELD, end: FIELD, time: FIELD, till: FIELD, remind: FIELD, group: FIELD, question: FIELD,
-    }, required: ['do', 'kind'], propertyOrdering: ['do', 'kind', 'ref', 'title', 'date', 'end', 'time', 'till', 'remind', 'group', 'question']}},
+      ref: FIELD, title: FIELD, date: FIELD, end: FIELD, time: FIELD, till: FIELD, remind: FIELD, group: FIELD, question: FIELD, repeat: FIELD, scope: FIELD,
+    }, required: ['do', 'kind'], propertyOrdering: ['do', 'kind', 'ref', 'title', 'date', 'end', 'time', 'till', 'remind', 'repeat', 'scope', 'group', 'question']}},
   },
   required: ['heard', 'actions'], propertyOrdering: ['heard', 'actions'],
 };
@@ -75,9 +77,9 @@ function context(now, events, tasks, onTaskScreen, gear = window.Gear){
   const day = d => d && d + ' יום ' + WEEK[new Date(d + 'T00:00').getDay()];
   const line = (ref, x) => [ref, x.title, day(x.date), x.end && '-> ' + day(x.end), x.time, x.till && '- ' + x.till].filter(Boolean).join(' | ');
   const soon = events.filter(e => (e.end || e.date) >= addDays(today, -7))
-    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 120);
+    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 250);
   const open = tasks.filter(t => !t.done).slice(0, 60);
-  const ev = soon.map((e, i) => (refs['e' + i] = {task: false, id: e.id}, line('e' + i, e)));
+  const ev = soon.map((e, i) => (refs['e' + i] = {task: false, id: e.id}, line('e' + i, e) + (window.Series?.of(e) ? ' | repeats' : '')));
   const ts = open.map((t, i) => (refs['t' + i] = {task: true, id: t.id}, line('t' + i, t)));
   const gs = (gear?.list() || []).slice(0, 80).map((g, i) => (refs['g' + i] = {gear: true, id: g.id}, ['g' + i, g.title, g.group, g.done ? 'ready' : 'not ready'].join(' | ')));
   const text = `Now: ${today} ${pad(now.getHours())}:${pad(now.getMinutes())}, יום ${WEEK[now.getDay()]}
@@ -196,16 +198,49 @@ function apply(out, refs, now = new Date()){
         remind: a.remind === 'none' ? '' : REMIND(a.remind) || '10'};
       if (end && end > x.date) x.end = end;
       x.color = autoColor(title);
+      const series = !task && window.Series?.COUNT[a.repeat] ? a.repeat : '';
       if (task){ x.done = false; x.doneAt = 0; tasks.unshift(x); touchedTasks = true; }
+      else if (series){
+        const base = String(Date.now() + done.length), span = x.end ? Math.round((new Date(x.end + 'T00:00') - new Date(x.date + 'T00:00')) / 864e5) : 0;
+        for (let n = 0; n < Series.COUNT[series]; n++){
+          const on = Series.occurrence(x.date, series, n);
+          events.push({...x, id: base + pad(n), date: on, end: span ? addDays(on, span) : ''});
+        }
+        touchedEvents = true; day = x.date;
+      }
       else { events.push(x); touchedEvents = true; day = x.date; }
       newest = x;
-      done.push(`נוסף${task ? ' למשימות' : ''}: ${emojiOf(x)} ${title}${x.date ? ' · ' + short(x.date) : ''}${time ? ' ' + time : ''}`);
+      done.push(`נוסף${task ? ' למשימות' : series ? ' אירוע חוזר ' + {day: 'כל יום', week: 'כל שבוע', month: 'כל חודש', year: 'כל שנה'}[series] : ''}: ${emojiOf(x)} ${title}${x.date ? ' · ' + short(x.date) : ''}${time ? ' ' + time : ''}`);
       continue;
     }
     const ref = refs[a.ref];
     const x = ref && (ref.task ? tasks : events).find(e => e.id === ref.id);
     if (!x){ asks.push('לא מצאתי למה התכוונת'); continue; }
     if (ref.task) touchedTasks = true; else touchedEvents = true;
+    // this one and all the later ones of a series
+    const series = !ref.task && a.scope === 'all' && window.Series?.of(x);
+    if (series && (a.do === 'delete' || a.do === 'update')){
+      const from = x.date, later = events.filter(e => Series.of(e) === series && e.date >= from);
+      day = from;
+      if (a.do === 'delete'){
+        events = events.filter(e => !later.includes(e));
+        done.push(`נמחקו ${later.length} מועדים: ${x.title}`);
+      } else {
+        const length = x.time && x.till ? minutes(x.till) - minutes(x.time) : 0;
+        // a new day for the series moves every later one by the same number of days
+        const shift = date ? Math.round((new Date(date + 'T00:00') - new Date(from + 'T00:00')) / 864e5) : 0;
+        for (const e of later){
+          if (title) e.title = title;
+          if (shift){ e.date = addDays(e.date, shift); if (e.end) e.end = addDays(e.end, shift); }
+          if (time){ e.time = time; e.till = till || (length > 0 && minutes(time) + length < 1440 ? hhmm(minutes(time) + length) : ''); }
+          else if (till) e.till = till;
+          if (a.remind) e.remind = a.remind === 'none' ? '' : REMIND(a.remind) || e.remind;
+          delete e.notified;
+        }
+        done.push(`עודכנו ${later.length} מועדים: ${x.title}${x.time ? ' · ' + x.time : ''}`);
+      }
+      continue;
+    }
     if (a.do === 'delete'){
       if (ref.task) tasks = tasks.filter(t => t !== x);
       else { events = events.filter(e => e !== x); day = x.date; }

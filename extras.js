@@ -52,6 +52,9 @@ function occurrence(day, kind, n){
   return iso(d);
 }
 
+// the voice and the conversation make and change series through the same code
+window.Series = {occurrence, COUNT, of: seriesOf};
+
 // ---- shoot details and gear inside an event ----
 const DETAILS = ['client', 'phone', 'place', 'price', 'paid'];
 const GEAR = ['סוללות טעונות', 'כרטיסי זיכרון', 'עדשות', 'פלאש ותאורה', 'חצובה', 'מיקרופון'];
