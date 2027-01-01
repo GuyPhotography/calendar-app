@@ -324,7 +324,7 @@ async function wav(blob){
   });
 }
 
-window.VoiceAI = {ask, apply, context, wav, MODELS, SYSTEM, KEYNAME};
+window.VoiceAI = {ask, apply, context, wav, settings, MODELS, SYSTEM, KEYNAME};
 
 const mic = document.getElementById('mic');
 if (!mic) return;

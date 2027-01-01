@@ -1502,7 +1502,7 @@ const live = () => !!token && Date.now() < tokenUntil;
 let renewAt = 0, renewFailed = false;
 function renewDue(target){
   if (live() || !sent() || !window.google?.accounts || !$('lock').hidden) return false;
-  if (!target?.closest || target.closest('#mic, #gcal, input, textarea, select')) return false;
+  if (!target?.closest || target.closest('#mic, #talkBtn, #talk, #gcal, input, textarea, select')) return false;
   // a tap that changes something always tries; other taps wait a few minutes between tries
   return !!target.closest('.actions .save, #del, #menuDel, #toast.undo') || (!renewFailed && Date.now() - renewAt > 180000);
 }

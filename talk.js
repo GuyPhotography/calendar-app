@@ -99,7 +99,8 @@ const playing = new Set();
 
 const css = document.createElement('style');
 css.textContent = `
-#talkBtn{position:fixed;left:18px;bottom:calc(152px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--card);border:2px solid var(--accent);font-size:24px;box-shadow:0 8px 24px #0005;z-index:5}
+#mic{display:none!important}
+#talkBtn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:fixed;left:18px;bottom:calc(86px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--card);border:2px solid var(--accent);font-size:24px;box-shadow:0 8px 24px #0005;z-index:5}
 #talk{position:fixed;left:0;right:0;bottom:0;height:62dvh;z-index:55;max-width:480px;margin:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 16px calc(16px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card) 94%,transparent);border:1px solid var(--accent);border-radius:28px 28px 0 0;box-shadow:0 -12px 40px #000a;animation:rise .25s ease}
 #talkOrb{width:92px;height:92px;flex:none;border-radius:50%;background:var(--grad);color:#fff;font-size:30px;box-shadow:0 0 34px -8px #0ea5e9;transition:transform .1s}
 #talkState{font-weight:700;min-height:22px;text-align:center}
@@ -246,7 +247,7 @@ async function start(){
 }
 
 function open(){
-  if (!localStorage.getItem(VoiceAI.KEYNAME)) return toast('קודם שמים מפתח Gemini: לחיצה ארוכה על המיקרופון', 7000);
+  if (!localStorage.getItem(VoiceAI.KEYNAME)) return VoiceAI.settings();
   if (!navigator.onLine) return toast('אין אינטרנט כרגע');
   if (mic.classList.contains('on')) mic.click(); // the one-shot recording gives way
   const panel = document.createElement('div');
@@ -264,7 +265,12 @@ function close(){
   $t('talk').remove();
   document.body.classList.remove('talking');
 }
-opener.onclick = () => $t('talk') ? close() : open();
+// holding the button opens the key box
+let hold = null, held = false;
+opener.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; close(); VoiceAI.settings(); }, 700); });
+for (const name of ['pointerup', 'pointerleave', 'pointercancel']) opener.addEventListener(name, () => clearTimeout(hold));
+opener.addEventListener('contextmenu', e => e.preventDefault());
+opener.onclick = () => { if (held){ held = false; return; } $t('talk') ? close() : open(); };
 addEventListener('visibilitychange', () => { if (document.hidden && sock){ stop(); state('לוחצים כדי להמשיך'); } });
 follow();
 
