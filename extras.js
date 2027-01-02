@@ -167,6 +167,8 @@ function saveGear(list){
 const page = make('div'); page.id = 'gear'; page.hidden = true; $('todos').after(page);
 const tab = button('📸 ציוד', '', null); tab.id = 'tabGear'; $('tabs').append(tab);
 let freshGear = '';
+const CHARGE = 'תטעין אותי! 🔌';
+const NAG = {'מצלמות': CHARGE, 'סוללות': CHARGE, 'תאורה וסאונד': CHARGE, 'כרטיסים': 'פרמט אותי! 🧹'};
 function gearRow(t){
   const box = make('div', 'task' + (t.done ? ' done' : '') + (t.id === freshGear ? ' fresh' : ''));
   box.dataset.id = t.id;
@@ -174,21 +176,18 @@ function gearRow(t){
   if (t.done) check.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   check.setAttribute('aria-label', t.done ? 'להחזיר לבדיקה' : 'לסמן כמוכן');
   const text = make('span');
-  text.append(make('b', null, gearName(t) + ' ' + t.title), make('small', null, t.group === 'סוללות' ? (t.done ? 'טעונה' : 'לטעון') : t.group));
+  text.append(make('b', null, gearName(t) + ' ' + t.title));
   box.onclick = ev => openMenu(t, ev);
   box.append(check, text);
+  if (!t.done && NAG[t.group]) box.append(make('em', 'nag', NAG[t.group]));
   return box;
 }
 function drawGear(){
-  const list = gearList(), ready = list.filter(x => x.done).length, left = list.length - ready;
-  const sum = make('div', 'progress'), line = make('div'), track = make('div', 'track'), fill = make('i');
-  line.append(make('span', null, !list.length ? 'אין ציוד עדיין' : left === 1 ? 'פריט אחד נשאר' : left ? `${left} פריטים נשארו` : 'הכול מוכן'), make('small', null, list.length ? `${ready} מתוך ${list.length}` : ''));
-  fill.style.width = (list.length ? ready / list.length * 100 : 0) + '%'; track.append(fill);
-  sum.append(line, track);
+  const list = gearList(), ready = list.filter(x => x.done).length;
   const sorted = [...list].sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
   const section = (name, items) => items.length ? [make('h2', null, name), ...items.map(gearRow)] : [];
   const rows = [...section('לבדוק', sorted.filter(x => !x.done)), ...section('מוכן', sorted.filter(x => x.done))];
-  page.replaceChildren(make('h1', null, 'ציוד'), sum, ...(rows.length ? rows : [make('div', 'empty', 'אין כאן כלום')]));
+  page.replaceChildren(make('h1', null, 'ציוד'), ...(rows.length ? rows : [make('div', 'empty', 'אין כאן כלום')]));
   if (ready) page.append(button('↺ לאפס לקראת הצילום הבא', 'xWide', () => {
     const before = gearList();
     saveGear(before.map(x => ({...x, done: false})));
@@ -297,8 +296,10 @@ tab.onclick = () => {
   document.querySelector('main').hidden = true; $('tabCal').classList.remove('on');
   $('add').setAttribute('aria-label', 'ציוד חדש');
   listening?.stop(); toast('', 0);
+  sessionStorage.setItem('calendar.tab', 'gear');
   showGear(true); drawGear();
 };
+const backToGear = () => { if (sessionStorage.getItem('calendar.tab') === 'gear' && $('lock').hidden) tab.onclick(); };
 // the backup may bring a list from the other device
 addEventListener('visibilitychange', () => { if (!document.hidden && !page.hidden) drawGear(); });
 
@@ -335,7 +336,7 @@ function summary(day){
   const list = events.filter(e => e.date <= day && day <= (e.end || e.date)).sort((a, b) => a.time.localeCompare(b.time))
     .map(e => `${emojiOf(e)} ${e.time || 'כל היום'} ${e.title}`);
   const due = tasks.filter(t => !t.done && t.date && t.date <= day);
-  if (due.length) list.push('✅ משימות: ' + due.map(t => t.title).join(', '));
+  if (due.length) list.push('✅ ' + (due.length === 1 ? 'משימה אחת' : due.length + ' משימות'));
   return list;
 }
 const upcomingWas = upcoming;
@@ -343,7 +344,7 @@ upcoming = function(now = Date.now()){
   const mornings = [];
   for (let n = 0; n < 7; n++){
     const day = addDays(iso(new Date(now)), n), at = new Date(`${day}T0${HOUR}:00`).getTime(), list = summary(day);
-    if (list.length && at > now - 3600000) mornings.push({id: 'morning-' + day, at, title: 'בוקר טוב גיא ☀️', body: list.join(' · ').slice(0, 120)});
+    if (list.length && at > now - 3600000) mornings.push({id: 'morning-' + day, at, title: 'בוקר טוב גיא ☀️', body: list.join('\n').slice(0, 160)});
   }
   return [...upcomingWas(now), ...mornings].sort((a, b) => a.at - b.at).slice(0, 200);
 };
@@ -361,8 +362,9 @@ function greet(){
   morning.showModal();
 }
 const unlockedWas = unlocked;
-unlocked = function(yes){ unlockedWas(yes); if (yes) setTimeout(greet, 400); else showGear(false); };
+unlocked = function(yes){ unlockedWas(yes); if (yes){ setTimeout(backToGear); setTimeout(greet, 400); } else showGear(false); };
 addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(greet, 400); });
 render();
+backToGear();
 setTimeout(greet, 2200); // after the opening animation
 })();

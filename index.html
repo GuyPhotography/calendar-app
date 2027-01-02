@@ -28,8 +28,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .day.out{color:var(--muted);opacity:.45}
 .day.now{color:var(--accent);font-weight:700}
 .day.sel{background:var(--accent);color:#fff;opacity:1}
-.dots{display:flex;gap:2px;height:5px}
-.dots i{width:5px;height:5px;border-radius:50%}
+.dots{display:flex;gap:1px;height:15px}
+.dots i{font-style:normal;font-size:12px;line-height:15px}
 h2{font-size:17px;margin:22px 4px 10px}
 .item{display:flex;width:100%;text-align:right;gap:12px;align-items:center;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:8px}
 #list .item{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -281,6 +281,14 @@ body::after{content:'';position:fixed;z-index:40;left:-20vw;right:-20vw;bottom:-
 /* each event gives off a little light in its own colour */
 #list .item .bar{box-shadow:0 0 8px 1px color-mix(in srgb,var(--ev) 50%,transparent)}
 #list .item:not(.ghost){box-shadow:0 5px 18px -9px color-mix(in srgb,var(--ev) 55%,transparent);border-color:color-mix(in srgb,var(--ev) 18%,var(--line))}
+#list .item>span:not(.bar){flex:1;min-width:0}
+.left{font-style:normal;font-size:12px;color:var(--muted);text-align:left;white-space:pre;flex:none}
+.when{font-style:normal;flex:none;text-align:center;line-height:1.25}
+.when b{display:block;font-size:14px;font-weight:700}
+.when i{font-style:normal;font-size:12px;color:var(--muted)}
+.task.today{border-color:var(--hot);box-shadow:0 0 18px -6px var(--hot);background:color-mix(in srgb,var(--hot) 9%,var(--card))}
+.task.today .when b{color:var(--hot)}
+.nag{font-style:normal;flex:none;font-size:13px;font-weight:700;color:var(--hot)}
 /* opening screen: css only, so it always leaves by itself */
 #splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:26px;background:radial-gradient(circle at 50% 42%,#10233f,#0b0f17 70%);pointer-events:none;animation:splashOut .2s ease 1.25s forwards}
 #splash b{display:flex;flex-direction:column;align-items:center;font-size:clamp(44px,14vw,76px);line-height:1.12;font-weight:800}
@@ -300,6 +308,7 @@ body::after{content:'';position:fixed;z-index:40;left:-20vw;right:-20vw;bottom:-
 @keyframes spTwinkle{0%,42%{opacity:0;transform:scale(0)}50%{opacity:1;transform:scale(1.2)}64%,100%{opacity:0;transform:scale(.5) rotate(60deg)}}
 @keyframes splashWord{from{opacity:0;transform:translateY(40px) scale(.4) rotate(-10deg)}}
 @keyframes splashOut{to{opacity:0;transform:scale(1.15);visibility:hidden}}
+#splash.wait,#splash.wait *{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){#splash{display:none}}
 </style>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -329,7 +338,12 @@ body::after{content:'';position:fixed;z-index:40;left:-20vw;right:-20vw;bottom:-
 <script>
 try{if(sessionStorage.splashed)document.getElementById('splash').remove();sessionStorage.splashed=1}catch(e){}
 // a little "ting" on the wink; stays silent where the browser doesn't allow sound before a touch
-if(document.getElementById('splash')&&!matchMedia('(prefers-reduced-motion:reduce)').matches)setTimeout(()=>{
+if(document.getElementById('splash')&&!matchMedia('(prefers-reduced-motion:reduce)').matches)(()=>{
+  const sp=document.getElementById('splash');
+  let sound=()=>{},gone=false;
+  const go=()=>{if(gone)return;gone=true;sp.classList.remove('wait');sound();};
+  const seen=()=>requestAnimationFrame(()=>requestAnimationFrame(go));
+  sp.classList.add('wait');
   try{
     const a=new (window.AudioContext||window.webkitAudioContext)();
     // one note: from f0 gliding to f1, starting at `at`, fading over `len` seconds
@@ -351,11 +365,15 @@ if(document.getElementById('splash')&&!matchMedia('(prefers-reduced-motion:reduc
     };
     // whoosh on the way in, bloop and a tiny ding on the wink, whoosh on the way out
     const ting=()=>{whoosh(0,.65,.55,.07,300);note(280,950,.6,.14,.3);note(1760,1760,.73,.3,.16);note(3520,3520,.73,.2,.04);whoosh(1.08,.5,.3);};
-    if(a.state==='running')ting();
-    else{const asked=Date.now();a.resume().then(()=>{if(Date.now()-asked<300)ting()});}
-    setTimeout(()=>a.close(),1800);
+    sound=()=>{
+      if(a.state==='running')ting();
+      else{const asked=Date.now();a.resume().then(()=>{if(Date.now()-asked<300)ting()});}
+      setTimeout(()=>a.close(),1800);
+    };
   }catch(e){}
-},0);
+  if(document.visibilityState==='visible')seen();else addEventListener('visibilitychange',seen,{once:true});
+  setTimeout(go,900); // never stuck on a still picture
+})();
 </script><form id="lock" hidden>
   <h1>וואלה יעיל אחי</h1>
   <label>סיסמה<input id="pw" type="password" required autocomplete="current-password"></label>
@@ -378,10 +396,6 @@ if(document.getElementById('splash')&&!matchMedia('(prefers-reduced-motion:reduc
 </main>
 <div id="todos" hidden>
   <h1>משימות</h1>
-  <div class="progress">
-    <div><span id="left"></span><small id="count"></small></div>
-    <div class="track"><i id="track"></i></div>
-  </div>
   <div id="tasks"></div>
 </div>
 <div id="tabs" hidden>
@@ -524,6 +538,15 @@ const onDay = d => events.filter(e => e.date <= d && d <= (e.end || e.date)).sor
 
 const short = d => +d.slice(8) + '/' + +d.slice(5,7);
 
+function countdown(box){
+  if (!box.dataset.from) return;
+  const now = Date.now(), wait = Math.ceil((new Date(box.dataset.from) - now) / 60000);
+  const running = wait <= 0 && box.dataset.to && now < new Date(box.dataset.to);
+  const h = Math.floor(wait / 60), m = wait % 60;
+  box.textContent = running ? 'עכשיו' : wait <= 0 ? '' : 'בעוד\n' + [h && h + ' שע׳', m && m + ' דק׳'].filter(Boolean).join(' ');
+}
+setInterval(() => document.querySelectorAll('#list .left').forEach(countdown), 15000);
+
 function render(){
   $('title').textContent = view.toLocaleDateString('he-IL',{month:'long',year:'numeric'});
   const grid = $('grid');
@@ -539,9 +562,7 @@ function render(){
     if (key === today) b.classList.add('now');
     if (key === selected) b.classList.add('sel');
     const dots = el('span','dots');
-    onDay(key).slice(0,3).forEach(e => {
-      const i = el('i'); i.style.background = key === selected ? '#fff' : e.color; dots.append(i);
-    });
+    onDay(key).slice(0,2).forEach(e => dots.append(el('i', null, emojiOf(e))));
     b.append(el('span',null,d.getDate()), dots);
     b.dataset.key = key;
     b.onclick = () => { selected = key; view = new Date(d.getFullYear(), d.getMonth(), 1); render(); };
@@ -553,8 +574,10 @@ function render(){
     b.dataset.id = e.id;
     const bar = el('span','bar'); bar.style.background = e.color; b.style.setProperty('--ev', e.color);
     const text = el('span');
-    text.append(el('b',null,emojiOf(e) + ' ' + e.title), el('small',null,(e.time ? e.time + (e.till ? '–' + e.till : '') : 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '') + (e.remind !== '' ? ' · עם תזכורת' : '')));
-    b.append(bar, text);
+    text.append(el('b',null,emojiOf(e) + ' ' + e.title), el('small',null,(e.time ? e.time + (e.till ? '–' + e.till : '') : 'כל היום') + (e.end ? ' · ' + short(e.date) + ' עד ' + short(e.end) : '')));
+    const left = el('em','left');
+    if (e.time){ left.dataset.from = e.date + 'T' + e.time; if (e.till) left.dataset.to = (e.end || e.date) + 'T' + e.till; countdown(left); }
+    b.append(bar, text, left);
     b.onclick = ev => openMenu(e, ev);
     holdToDrag(b, e);
     return b;
@@ -1208,7 +1231,7 @@ function removeTask(t){
   saveTasks();
   toastUndo(before, () => { tasks = JSON.parse(before); saveTasks(); });
 }
-const taskWhen = t => !t.date ? '' : 'עד ' + short(t.date) + (t.end ? ' עד ' + short(t.end) : '') + (t.time ? ' · ' + t.time + (t.till ? '–' + t.till : '') : '') + (t.remind !== '' ? ' · עם תזכורת' : '');
+const taskWhen = t => !t.date ? '' : 'עד ' + short(t.date) + (t.end ? ' עד ' + short(t.end) : '') + (t.time ? ' · ' + t.time + (t.till ? '–' + t.till : '') : '');
 let fresh = null;
 
 function saveTasks(){
@@ -1227,10 +1250,6 @@ function purgeDone(){
 }
 function renderTasks(){
   purgeDone();
-  const done = tasks.filter(t => t.done).length, left = tasks.length - done;
-  $('left').textContent = !tasks.length ? 'אין משימות עדיין' : left === 1 ? 'משימה אחת נשארה' : left ? `${left} משימות נשארו` : 'הכול בוצע';
-  $('count').textContent = tasks.length ? `${done} מתוך ${tasks.length}` : '';
-  $('track').style.width = (tasks.length ? done / tasks.length * 100 : 0) + '%';
   // the nearest last day on top, tasks without a date after them
   const sorted = [...tasks].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'));
   const section = (name, list) => list.length ? [el('h2', null, name), ...list.map(taskRow)] : [];
@@ -1292,12 +1311,20 @@ function taskRow(t){
   check.onclick = ev => { ev.stopPropagation(); toggleTask(t); };
   const text = el('span');
   text.append(el('b', null, emojiOf(t) + ' ' + t.title));
-  if (t.date) text.append(el('small', null, taskWhen(t)));
   const size = el('button', 'size' + (SIZES[t.size] ? '' : ' none'));
   size.append(hourglass(t.size));
   size.setAttribute('aria-label', 'משך: ' + (SIZES[t.size] || 'לא נבחר'));
   size.onclick = ev => { ev.stopPropagation(); t.size = String((+t.size || 0) % 3 + 1); saveTasks(); };
-  box.append(check, text, size);
+  box.append(check, text);
+  if (t.date){
+    const today = iso(new Date()), near = d => d === today ? 'היום' : d === addDays(today, 1) ? 'מחר' : short(d);
+    const when = el('em', 'when');
+    when.append(el('b', null, near(t.date) + (t.end ? ' עד ' + near(t.end) : '')));
+    if (t.time) when.append(el('i', null, t.time + (t.till ? '–' + t.till : '')));
+    if (!t.done && t.date <= today && today <= (t.end || t.date)) box.classList.add('today');
+    box.append(when);
+  }
+  box.append(size);
   return box;
 }
 function showTab(todo){
@@ -1315,6 +1342,8 @@ function showTab(todo){
 $('tabCal').onclick = () => showTab(false);
 $('tabTodo').onclick = () => showTab(true);
 renderTasks();
+// "today" and "tomorrow" move on with the date
+addEventListener('visibilitychange', () => { if (!document.hidden) renderTasks(); });
 // ---- notifications with the app closed: the reminder server pushes them ----
 const PUSH_URL = 'https://walla-push.guyrdt1.workers.dev';
 const PUSHED = 'calendar.push', PUSHTEST = 'calendar.pushtest';
@@ -1433,7 +1462,7 @@ $('fingerToggle').onclick = async () => {
         timeout: 60000
       }});
       localStorage.setItem(FINGER, btoa(String.fromCharCode(...new Uint8Array(cred.rawId))));
-      localStorage.removeItem(AUTH); sessionStorage.setItem(AUTH, HASH);
+      localStorage.setItem(AUTH, HASH); sessionStorage.setItem(AUTH, HASH);
     } catch { alert('לא הצלחתי להפעיל טביעת אצבע'); }
   showFinger();
 };
@@ -1448,7 +1477,7 @@ async function fingerLogin(){
       userVerification: 'required',
       timeout: 60000
     }});
-    sessionStorage.setItem(AUTH, HASH); // survives a refresh, gone when the app is closed
+    sessionStorage.setItem(AUTH, HASH); localStorage.setItem(AUTH, HASH); // asked once on this device
     unlocked(true);
   } catch { $('lockMsg').textContent = 'הזיהוי לא עבר, אפשר להיכנס עם הסיסמה'; }
 }
@@ -1458,8 +1487,7 @@ window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable()
   .then(yes => { canFinger = yes; showFinger(); });
 showFinger();
 
-const remembered = sessionStorage.getItem(AUTH) === HASH ||
-  (!localStorage.getItem(FINGER) && localStorage.getItem(AUTH) === HASH);
+const remembered = sessionStorage.getItem(AUTH) === HASH || localStorage.getItem(AUTH) === HASH;
 unlocked(remembered);
 if (!remembered && localStorage.getItem(FINGER)) {
   // let the opening screen finish first; on a refresh there is none, so ask at once
